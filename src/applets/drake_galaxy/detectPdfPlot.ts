@@ -1,9 +1,12 @@
+import { setLogicalTransform } from "../../core/canvasScale";
 import { DetectablePdf } from "./types";
 
-const PAD_L = 52;
-const PAD_R = 16;
-const PAD_T = 14;
-const PAD_B = 28;
+/** Logical size of the plot; it sits in the stage's bottom-right inset (CSS width = logical width). */
+export const DETECT_PLOT_W = 300;
+export const DETECT_PLOT_H = 236;
+
+const PAD_X = 8;
+const PAD_T = 4;
 
 const CATEGORY_COLORS: Record<string, string> = {
   habitable: "rgba(110, 185, 255, 0.88)",
@@ -13,8 +16,14 @@ const CATEGORY_COLORS: Record<string, string> = {
   active: "rgba(190, 255, 145, 0.95)"
 };
 
+const TITLE = "rgba(225, 232, 245, 0.95)";
+const SUB = "rgba(170, 185, 210, 0.8)";
+const FONT_TITLE = "600 12px system-ui, sans-serif";
+const FONT_SUB = "500 10px system-ui, sans-serif";
+
 /**
- * Two-panel teaching plot:
+ * Two-panel teaching plot, drawn in logical units on a transparent background
+ * (the stage inset card provides the surface):
  * 1) Category PDF of Drake stages inside the Earth detection horizon
  * 2) Radial distance PDF of detectable (habitable+) worlds from Earth
  */
@@ -24,32 +33,22 @@ export function renderDetectablePdfPlot(
   height: number,
   data: DetectablePdf
 ): void {
+  setLogicalTransform(ctx, width);
   ctx.clearRect(0, 0, width, height);
 
-  const bg = ctx.createLinearGradient(0, 0, 0, height);
-  bg.addColorStop(0, "#070a14");
-  bg.addColorStop(1, "#0c1220");
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, width, height);
-
-  const plotW = width - PAD_L - PAD_R;
-  const plotH = height - PAD_T - PAD_B;
-  const catH = plotH * 0.46;
-  const gap = 14;
-  const histTop = PAD_T + catH + gap;
-  const histH = plotH - catH - gap;
-
-  ctx.fillStyle = "rgba(210, 220, 240, 0.92)";
-  ctx.font = "600 12px system-ui, sans-serif";
+  const plotW = width - PAD_X * 2;
   ctx.textAlign = "left";
   ctx.textBaseline = "top";
-  ctx.fillText("Detectable-stage PDF within horizon", PAD_L, PAD_T);
 
-  ctx.fillStyle = "rgba(170, 185, 210, 0.75)";
-  ctx.font = "500 10px system-ui, sans-serif";
+  // Panel 1: stage fractions among stars inside the horizon.
+  ctx.fillStyle = TITLE;
+  ctx.font = FONT_TITLE;
+  ctx.fillText("Detectable-stage PDF within horizon", PAD_X, PAD_T);
+  ctx.fillStyle = SUB;
+  ctx.font = FONT_SUB;
   ctx.fillText(
     `${data.starsInHorizon.toLocaleString()} stars inside r ≤ ${Math.round(data.detectRadius)} px from Earth`,
-    PAD_L,
+    PAD_X,
     PAD_T + 16
   );
 
@@ -64,62 +63,65 @@ export function renderDetectablePdfPlot(
     maxPdf = 1;
   }
 
-  const barTop = PAD_T + 34;
-  const barAreaH = catH - 34;
-  const gapX = 10;
+  // Leave room above the tallest bar for its count label.
+  const barTop = PAD_T + 46;
+  const barH = 44;
+  const gapX = 6;
   const barW = (plotW - gapX * (nCat - 1)) / Math.max(1, nCat);
 
   for (let i = 0; i < nCat; i += 1) {
     const c = categories[i];
     const pdf = c.count / denom;
-    const bh = (pdf / maxPdf) * (barAreaH - 22);
-    const x = PAD_L + i * (barW + gapX);
-    const y = barTop + (barAreaH - 22) - bh;
+    const bh = (pdf / maxPdf) * barH;
+    const x = PAD_X + i * (barW + gapX);
+    const y = barTop + barH - bh;
 
-    ctx.fillStyle = "rgba(40, 55, 80, 0.55)";
-    ctx.fillRect(x, barTop, barW, barAreaH - 22);
+    ctx.fillStyle = "rgba(60, 78, 110, 0.4)";
+    ctx.fillRect(x, barTop, barW, barH);
 
     ctx.fillStyle = CATEGORY_COLORS[c.id] ?? "rgba(160, 190, 255, 0.8)";
     ctx.fillRect(x, y, barW, Math.max(bh, pdf > 0 ? 2 : 0));
 
-    ctx.fillStyle = "rgba(220, 230, 245, 0.9)";
-    ctx.font = "600 11px system-ui, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(String(c.count), x + barW / 2, y - 12);
+    ctx.fillStyle = "rgba(230, 236, 248, 0.95)";
+    ctx.font = "600 11px system-ui, sans-serif";
+    ctx.fillText(String(c.count), x + barW / 2, y - 13);
 
-    ctx.fillStyle = "rgba(180, 195, 215, 0.85)";
-    ctx.font = "500 10px system-ui, sans-serif";
-    ctx.fillText(c.label, x + barW / 2, barTop + barAreaH - 8);
+    ctx.fillStyle = "rgba(190, 202, 222, 0.9)";
+    ctx.font = FONT_SUB;
+    ctx.fillText(c.label, x + barW / 2, barTop + barH + 3);
 
-    ctx.fillStyle = "rgba(150, 170, 195, 0.7)";
+    ctx.fillStyle = "rgba(160, 178, 202, 0.8)";
     ctx.font = "500 9px system-ui, sans-serif";
-    ctx.fillText(`${(pdf * 100).toFixed(2)}%`, x + barW / 2, barTop + barAreaH + 4);
+    ctx.fillText(`${(pdf * 100).toFixed(2)}%`, x + barW / 2, barTop + barH + 15);
   }
 
-  // Radial distance PDF of habitable+ worlds inside the horizon.
+  // Panel 2: radial distance PDF of habitable+ worlds inside the horizon.
+  const histTop = barTop + barH + 34;
   ctx.textAlign = "left";
-  ctx.fillStyle = "rgba(210, 220, 240, 0.92)";
-  ctx.font = "600 12px system-ui, sans-serif";
-  ctx.fillText("PDF of distance from Earth (habitable+)", PAD_L, histTop);
+  ctx.fillStyle = TITLE;
+  ctx.font = FONT_TITLE;
+  ctx.fillText("PDF of distance from Earth (habitable+)", PAD_X, histTop);
 
   const habitablePlus = categories.find((c) => c.id === "habitable")?.count ?? 0;
   const binTotal = data.radialBins.reduce((a, b) => a + b, 0);
-  ctx.fillStyle = "rgba(170, 185, 210, 0.75)";
-  ctx.font = "500 10px system-ui, sans-serif";
+  ctx.fillStyle = SUB;
+  ctx.font = FONT_SUB;
   ctx.fillText(
     `${habitablePlus.toLocaleString()} habitable+ · ${binTotal.toLocaleString()} in histogram`,
-    PAD_L,
+    PAD_X,
     histTop + 16
   );
 
-  const histBodyTop = histTop + 34;
-  const histBodyH = histH - 48;
+  const histBodyTop = histTop + 32;
+  const axisY = height - 13;
+  const histBodyH = axisY - 4 - histBodyTop;
   const nBins = data.radialBins.length;
 
   if (binTotal === 0 || nBins === 0) {
-    ctx.fillStyle = "rgba(160, 175, 200, 0.7)";
+    ctx.fillStyle = "rgba(170, 185, 210, 0.8)";
     ctx.font = "500 11px system-ui, sans-serif";
-    ctx.fillText("No habitable worlds inside the detection horizon yet.", PAD_L, histBodyTop + 24);
+    ctx.fillText("No habitable worlds inside the detection horizon yet.", PAD_X, histBodyTop + 14);
     return;
   }
 
@@ -131,13 +133,13 @@ export function renderDetectablePdfPlot(
     maxRadialPdf = 1;
   }
 
-  ctx.strokeStyle = "rgba(90, 120, 170, 0.3)";
+  ctx.strokeStyle = "rgba(110, 140, 190, 0.28)";
   ctx.lineWidth = 1;
-  for (let i = 0; i <= 3; i += 1) {
-    const ly = histBodyTop + (i / 3) * histBodyH;
+  for (let i = 0; i <= 2; i += 1) {
+    const ly = histBodyTop + (i / 2) * histBodyH;
     ctx.beginPath();
-    ctx.moveTo(PAD_L, ly);
-    ctx.lineTo(PAD_L + plotW, ly);
+    ctx.moveTo(PAD_X, ly);
+    ctx.lineTo(PAD_X + plotW, ly);
     ctx.stroke();
   }
 
@@ -146,18 +148,18 @@ export function renderDetectablePdfPlot(
   for (let i = 0; i < nBins; i += 1) {
     const pdf = data.radialBins[i] / binTotal;
     const bh = (pdf / maxRadialPdf) * histBodyH * 0.92;
-    const x = PAD_L + i * (bw + binGap);
+    const x = PAD_X + i * (bw + binGap);
     const y = histBodyTop + histBodyH - bh;
     ctx.fillStyle = "rgba(110, 185, 255, 0.78)";
     ctx.fillRect(x, y, bw, bh);
   }
 
-  ctx.fillStyle = "rgba(170, 185, 210, 0.8)";
-  ctx.font = "500 10px system-ui, sans-serif";
+  ctx.fillStyle = SUB;
+  ctx.font = FONT_SUB;
   ctx.textAlign = "left";
-  ctx.fillText("0", PAD_L, histBodyTop + histBodyH + 14);
+  ctx.fillText("0", PAD_X, axisY);
   ctx.textAlign = "right";
-  ctx.fillText(`r_detect = ${Math.round(data.detectRadius)}`, PAD_L + plotW, histBodyTop + histBodyH + 14);
+  ctx.fillText(`r_detect = ${Math.round(data.detectRadius)}`, PAD_X + plotW, axisY);
   ctx.textAlign = "center";
-  ctx.fillText("distance from Earth →", PAD_L + plotW / 2, height - 10);
+  ctx.fillText("distance from Earth →", PAD_X + plotW / 2, axisY);
 }

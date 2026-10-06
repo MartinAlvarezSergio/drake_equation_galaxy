@@ -1,7 +1,9 @@
+import { setLogicalTransform } from "../../core/canvasScale";
 import { classifyStar, DISK_RADIUS, DISK_Y_SCALE, GALAXY_CX, GALAXY_CY, stageRank } from "./sim";
 import { DrakeSnapshot, DrakeStage } from "./types";
 
-const STAGE_STYLE: Record<
+/** Dot colours per stage; the readouts reuse them as the colour key. */
+export const STAGE_STYLE: Record<
   DrakeStage,
   { fill: string; radius: number; glow?: string }
 > = {
@@ -13,6 +15,9 @@ const STAGE_STYLE: Record<
   communicating: { fill: "rgba(55, 255, 145, 0.98)", radius: 3.1, glow: "rgba(80, 255, 160, 0.45)" },
   active: { fill: "rgba(190, 255, 145, 1)", radius: 3.5, glow: "rgba(210, 255, 160, 0.55)" }
 };
+
+/** Dashed outline of the hostile central bulge. */
+export const BULGE_COLOR = "rgba(255, 170, 110, 0.95)";
 
 const OUTLINE = "rgba(0, 0, 0, 0.92)";
 
@@ -151,7 +156,7 @@ function drawGalaxyGlow(ctx: CanvasRenderingContext2D, bulgeRadius: number, soft
       ctx.beginPath();
       ctx.ellipse(GALAXY_CX, GALAXY_CY, bulgeRadius, bulgeRadius * 0.68, 0, 0, Math.PI * 2);
     },
-    "rgba(255, 170, 110, 0.95)",
+    BULGE_COLOR,
     1.6
   );
   ctx.setLineDash([]);
@@ -213,132 +218,6 @@ function drawEarth(ctx: CanvasRenderingContext2D, snapshot: DrakeSnapshot): void
   ctx.restore();
 }
 
-function drawLegend(ctx: CanvasRenderingContext2D): void {
-  const items: Array<{ stage: DrakeStage; label: string }> = [
-    { stage: "star", label: "stars" },
-    { stage: "habitable", label: "habitable" },
-    { stage: "life", label: "life" },
-    { stage: "intelligent", label: "intelligent" },
-    { stage: "active", label: "active now" }
-  ];
-  ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.font = "600 12px system-ui, sans-serif";
-  ctx.textBaseline = "middle";
-  let x = 14;
-  const y = 18;
-  for (const item of items) {
-    const style = STAGE_STYLE[item.stage];
-    fillCircleOutlined(ctx, x, y, 3.8, style.fill);
-    ctx.fillStyle = "rgba(240, 245, 255, 1)";
-    fillTextOutlined(ctx, item.label, x + 8, y, 3);
-    x += ctx.measureText(item.label).width + 28;
-  }
-  fillCircleOutlined(ctx, x, y, 3.8, "rgba(255, 170, 110, 0.95)");
-  ctx.fillStyle = "rgba(240, 245, 255, 1)";
-  fillTextOutlined(ctx, "hostile bulge", x + 8, y, 3);
-  ctx.restore();
-}
-
-function drawHud(ctx: CanvasRenderingContext2D, snapshot: DrakeSnapshot): void {
-  const { width, height, classicN, counts, bulgeRadius, zoom, detectable, layoutMode } = snapshot;
-  ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = "rgba(8, 12, 20, 0.72)";
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = 2;
-  const boxW = 228;
-  const boxH = 118;
-  const x = width - boxW - 14;
-  const y = 12;
-  ctx.beginPath();
-  roundRect(ctx, x, y, boxW, boxH, 10);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.textAlign = "left";
-  ctx.textBaseline = "alphabetic";
-  ctx.font = "600 11px system-ui, sans-serif";
-  ctx.fillStyle = "rgba(220, 230, 245, 1)";
-  fillTextOutlined(ctx, "Classic Drake N", x + 14, y + 22, 3);
-  ctx.fillStyle = "#e8fff0";
-  ctx.font = "700 28px system-ui, sans-serif";
-  fillTextOutlined(ctx, formatN(classicN), x + 14, y + 52, 4);
-  ctx.fillStyle = "rgba(220, 235, 250, 1)";
-  ctx.font = "600 11px system-ui, sans-serif";
-  fillTextOutlined(ctx, `Map active now: ${counts.active.toLocaleString()}`, x + 14, y + 74, 3);
-  fillTextOutlined(
-    ctx,
-    `Bulge stars: ${counts.inBulge.toLocaleString()} · zoom ${zoom.toFixed(1)}×`,
-    x + 14,
-    y + 92,
-    3
-  );
-  const detActive = detectable.categories.find((c) => c.id === "active")?.count ?? 0;
-  fillTextOutlined(
-    ctx,
-    `Detectable active: ${detActive.toLocaleString()} · ${layoutMode === "image" ? "image" : "procedural"}`,
-    x + 14,
-    y + 110,
-    3
-  );
-
-  ctx.textBaseline = "bottom";
-  ctx.fillStyle = "rgba(235, 240, 250, 1)";
-  ctx.font = "600 12px system-ui, sans-serif";
-  const oneIn =
-    counts.active > 0 ? Math.round(counts.stars / counts.active) : counts.stars;
-  const line =
-    counts.active > 0
-      ? `In this map ≈ 1 in ${oneIn.toLocaleString()} sampled stars is active now`
-      : "In this map: no currently active communicators";
-  fillTextOutlined(ctx, line, 14, height - 14, 3.4);
-  fillTextOutlined(
-    ctx,
-    `Hostile bulge radius ${Math.round(bulgeRadius)} px (uninhabitable zone)`,
-    14,
-    height - 30,
-    3.4
-  );
-  ctx.restore();
-}
-
-function roundRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number
-): void {
-  const radius = Math.min(r, w / 2, h / 2);
-  ctx.moveTo(x + radius, y);
-  ctx.arcTo(x + w, y, x + w, y + h, radius);
-  ctx.arcTo(x + w, y + h, x, y + h, radius);
-  ctx.arcTo(x, y + h, x, y, radius);
-  ctx.arcTo(x, y, x + w, y, radius);
-  ctx.closePath();
-}
-
-function formatN(n: number): string {
-  if (!Number.isFinite(n)) {
-    return "—";
-  }
-  if (n >= 1e6) {
-    return n.toExponential(2);
-  }
-  if (n >= 100) {
-    return n.toFixed(0);
-  }
-  if (n >= 10) {
-    return n.toFixed(1);
-  }
-  if (n >= 1) {
-    return n.toFixed(2);
-  }
-  return n.toExponential(2);
-}
-
 export function renderDrakeGalaxy(
   ctx: CanvasRenderingContext2D,
   snapshot: DrakeSnapshot,
@@ -357,7 +236,8 @@ export function renderDrakeGalaxy(
     layoutMode,
     galaxyImage
   } = snapshot;
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  // The backing store is at device resolution; draw in logical units.
+  setLogicalTransform(ctx, width);
   ctx.clearRect(0, 0, width, height);
   drawBackground(ctx, width, height);
 
@@ -409,8 +289,5 @@ export function renderDrakeGalaxy(
 
   drawEarth(ctx, snapshot);
   ctx.restore();
-
-  // Keep HUD/legend screen-fixed.
-  drawLegend(ctx);
-  drawHud(ctx, snapshot);
+  // The colour key, Classic Drake N and the map counts are shown in the stage readouts.
 }
