@@ -37,6 +37,7 @@ import {
   DEFAULT_BULGE_RADIUS,
   DEFAULT_DETECT_RADIUS,
   DEFAULT_ZOOM,
+  ghzEdges,
   MAX_ARM_TIGHTNESS,
   MAX_BULGE_RADIUS,
   MAX_DETECT_RADIUS,
@@ -44,7 +45,8 @@ import {
   MIN_ARM_TIGHTNESS,
   MIN_BULGE_RADIUS,
   MIN_DETECT_RADIUS,
-  MIN_ZOOM
+  MIN_ZOOM,
+  oldEnoughForMinds
 } from "./sim";
 import { DetectablePdf, DrakeCounts, DrakeFactors, DrakeLayoutMode, DrakeSnapshot, DrakeStage } from "./types";
 
@@ -85,6 +87,7 @@ const TIP = {
   dim: "Draw stars that have not reached the focus stage as plain stars.",
   twinkle: "Communicating and active worlds pulse gently. Off when the system asks for reduced motion.",
   classicN: "N = R★ · fₚ · nₑ · fₗ · fᵢ · f_c · L: the classic Drake product for the whole galaxy.",
+  earlyN: "The Drake product, times the share of the galaxy inside today's habitable zone and the share of life-bearing worlds old enough for minds (Sergio's secret factor).",
   stars: "Stars in the map sample.",
   planets: "Map stars with planets.",
   habitable: "Map stars with a habitable world (or further along: life, intelligence…).",
@@ -96,6 +99,8 @@ const TIP = {
   ratio: "In this map ≈ 1 in this many sampled stars is active now.",
   moon: `Adds one more factor: the share of habitable planets with a large moon that steadies their tilt (${Math.round(100 * MOON_TERM.value)}%, uncertain by ×/÷ ${MOON_TERM.uncertainty}). It thins the map's life stage and changes N.`,
   plotView: "Detectable worlds near Earth, or how sure we can be of N.",
+  early:
+    "How early Earth is in the galaxy's life. Turning it up shrinks the habitable zone to a ring near the Sun (the inner galaxy too harsh, the outer galaxy short of heavy elements for rocky planets), and leaves fewer life-bearing worlds old enough to have evolved minds. A scenario to argue about, not a measurement.",
   milkyWay: "Scale this map up to a whole Milky Way of about 100 billion stars: how many worlds reach each stage, and how many lie inside our detection horizon.",
   spread:
     "Each factor is drawn many times within its plausible range, and N is recomputed. The width of the histogram is how unsure N is. Adding an uncertain factor widens it.",
@@ -413,7 +418,8 @@ export function DrakeGalaxyCanvas({ host }: DrakeGalaxyCanvasProps): JSX.Element
     if (!preset) {
       return;
     }
-    setFactors({ ...preset.factors });
+    // Presets set the classic seven factors; the secret factor stays where it is.
+    setFactors((prev) => ({ ...preset.factors, early: prev.early }));
   }
 
   function onLayoutChange(next: DrakeLayoutMode): void {
@@ -518,6 +524,13 @@ export function DrakeGalaxyCanvas({ host }: DrakeGalaxyCanvasProps): JSX.Element
     );
   });
 
+  const early = factors.early ?? 0;
+  const ghz = ghzEdges(early);
+  const ringText =
+    ghz.inner < 1
+      ? `out to ${Math.round((ghz.outer * LY_PER_MAP_UNIT) / 1000)},000 light-years from the centre`
+      : `a ring ${Math.round((ghz.inner * LY_PER_MAP_UNIT) / 1000)},000–${Math.round((ghz.outer * LY_PER_MAP_UNIT) / 1000)},000 light-years from the centre`;
+
   const controls = (
     <>
       <StageSection title="Drake factors">
@@ -613,14 +626,35 @@ export function DrakeGalaxyCanvas({ host }: DrakeGalaxyCanvasProps): JSX.Element
           />
         </StagePills>
       </StageSection>
+      <StageSection title="Sergio's secret factor" defaultOpen={false}>
+        <StageSlider
+          label="Early life at Earth"
+          display={early === 0 ? "off" : `${Math.round(early * 100)}%`}
+          value={early}
+          min={0}
+          max={1}
+          step={0.01}
+          tip={TIP.early}
+          onChange={(v) => patchFactor("early", v)}
+        />
+        <p className="dg-note">
+          {early === 0
+            ? "What if Earth is early? Most of the galaxy still too harsh or too young, and most worlds not yet old enough for minds."
+            : `Habitable zone: ${ringText}. Old enough for minds: ${Math.round(100 * oldEnoughForMinds(early))}% of life-bearing worlds.`}
+        </p>
+      </StageSection>
     </>
   );
 
   const { counts } = stats;
+  // With the secret factor, N keeps only the habitable zone's share of the galaxy and the worlds old enough for minds.
+  const zoneShare = counts.habitableCapable / Math.max(1, counts.stars - counts.inBulge);
+  const heroN = early > 0 ? stats.classicN * zoneShare * oldEnoughForMinds(early) : stats.classicN;
+  const heroLabel = `${moon ? "Drake N, 8 terms" : "Classic Drake N"}${early > 0 ? " + secret" : ""}`;
   const oneIn = counts.active > 0 ? Math.round(counts.stars / counts.active) : null;
   const readouts = (
     <>
-      <StageHero label={moon ? "Drake N, 8 terms" : "Classic Drake N"} value={formatClassicN(stats.classicN)} tip={TIP.classicN} />
+      <StageHero label={heroLabel} value={formatClassicN(heroN)} tip={early > 0 ? TIP.earlyN : TIP.classicN} />
       <StageReadout label={<><Dot color={STAGE_STYLE.star.fill} />Stars</>} value={counts.stars.toLocaleString()} tip={TIP.stars} />
       <StageReadout label={<><Dot color={STAGE_STYLE.planets.fill} />Planets</>} value={counts.withPlanets.toLocaleString()} tip={TIP.planets} />
       <StageReadout label={<><Dot color={STAGE_STYLE.habitable.fill} />Habitable</>} value={counts.habitable.toLocaleString()} tip={TIP.habitable} />
@@ -649,6 +683,12 @@ export function DrakeGalaxyCanvas({ host }: DrakeGalaxyCanvasProps): JSX.Element
         Scaled up to a whole Milky Way of about {countText(MILKY_WAY_STARS)} stars. Big numbers: inside our detection horizon (about{" "}
         {horizonLy.toLocaleString("en-US")} light-years). In brackets: the whole galaxy.
       </p>
+      {early > 0 ? (
+        <p className="dg-mw-secret">
+          Sergio's secret factor is on ({Math.round(early * 100)}%): habitable worlds only in {ringText}, and only{" "}
+          {Math.round(100 * oldEnoughForMinds(early))}% of life-bearing worlds old enough for minds. Are we one of the first?
+        </p>
+      ) : null}
       <ol className="dg-mw-grid">
         {totals.map((t) => {
           const near = fmtCount(t.detectable);
@@ -772,6 +812,31 @@ export function DrakeGalaxyCanvas({ host }: DrakeGalaxyCanvasProps): JSX.Element
         <li>
           The banner judges the focus stage (or life, if the focus is an earlier stage): at least one inside our horizon,
           at least one somewhere in the galaxy, or fewer than one anywhere. These are expected numbers, not a forecast.
+        </li>
+      </ul>
+      <h4>Sergio's secret factor: are we early?</h4>
+      <ul>
+        <li>
+          Hidden at the bottom of the controls. It asks what changes if Earth formed early in the galaxy's life, so most of
+          the galaxy is not ready yet.
+        </li>
+        <li>
+          Turning it up does two things. The habitable zone shrinks to a ring near the Sun (gold on the map): the crowded
+          inner galaxy is too harsh (supernovae, radiation), and the outer galaxy has not yet made enough heavy elements
+          for rocky planets. And fewer life-bearing worlds are old enough to have evolved minds: Earth needed about 4.5
+          billion years, and worlds that formed later have not had the time. At full strength only 2% have.
+        </li>
+        <li>
+          The case for: the galaxy and the Universe are still making stars and planets. Behroozi &amp; Peeples (2015)
+          estimate that Earth formed before about 92% of the Earth-like planets the Universe will ever make.
+        </li>
+        <li>
+          The case against: Lineweaver, Fenner &amp; Gibson (2004) estimate that most stars in the galaxy's habitable zone
+          are older than the Sun, by about a billion years on average, which would give others a head start.
+        </li>
+        <li>
+          The ring's edges and the 2% are illustrative choices, not measurements. Life itself still arises in the ring;
+          only minds become rare.
         </li>
       </ul>
       <h4>Detectable PDF</h4>

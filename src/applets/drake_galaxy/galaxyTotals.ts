@@ -5,7 +5,7 @@
  */
 
 import { activeProbability, habitableProbability } from "./factors";
-import { DISK_RADIUS, EARTH_RADIUS_FRAC } from "./sim";
+import { DISK_RADIUS, EARTH_RADIUS_FRAC, oldEnoughForMinds } from "./sim";
 import { DrakeCounts, DrakeFactors, DrakeStage, DetectablePdf } from "./types";
 
 /** Stars in the Milky Way: about 100 billion (estimates run from 100 to 400 billion). */
@@ -19,25 +19,27 @@ export type StageTotal = { stage: DrakeStage; galaxy: number; detectable: number
 
 export function galaxyTotals(f: DrakeFactors, counts: DrakeCounts, detectable: DetectablePdf): StageTotal[] {
   const sample = Math.max(1, counts.stars);
-  const outsideBulge = (counts.stars - counts.inBulge) / sample;
+  // Stars that could host a habitable world: outside the bulge, and (with the secret factor) in the ring.
+  const capable = counts.habitableCapable / sample;
   const inHorizon = detectable.starsInHorizon / sample;
-  const inHorizonOutsideBulge = detectable.starsInHorizonOutsideBulge / sample;
-  // Chance of getting this far, for a star outside the bulge, stage by stage.
+  const capableInHorizon = detectable.habitableCapableInHorizon / sample;
+  // Chance of getting this far, for a star that could host a habitable world, stage by stage.
   const hab = f.fP * habitableProbability(f.nE);
+  const minds = f.fI * oldEnoughForMinds(f.early ?? 0);
   const reach: Record<DrakeStage, number> = {
     star: 1,
     planets: f.fP,
     habitable: hab,
     life: hab * f.fL,
-    intelligent: hab * f.fL * f.fI,
-    communicating: hab * f.fL * f.fI * f.fC,
-    active: hab * f.fL * f.fI * f.fC * activeProbability(f.L)
+    intelligent: hab * f.fL * minds,
+    communicating: hab * f.fL * minds * f.fC,
+    active: hab * f.fL * minds * f.fC * activeProbability(f.L)
   };
   return TOTAL_STAGES.map((stage) => {
-    // Stars and planets are found everywhere; the later stages only outside the bulge.
+    // Stars and planets are found everywhere; the later stages only where a habitable world can be.
     const early = stage === "star" || stage === "planets";
-    const galaxyShare = early ? 1 : outsideBulge;
-    const horizonShare = early ? inHorizon : inHorizonOutsideBulge;
+    const galaxyShare = early ? 1 : capable;
+    const horizonShare = early ? inHorizon : capableInHorizon;
     return {
       stage,
       galaxy: MILKY_WAY_STARS * galaxyShare * reach[stage],

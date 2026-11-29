@@ -1,4 +1,4 @@
-import { DrakeFactors, DrakeStage } from "./types";
+import { DrakeFactorKey, DrakeFactors, DrakeStage } from "./types";
 
 export type DrakePresetId = "drake1961" | "optimistic" | "pessimistic" | "microbes" | "classroom";
 
@@ -13,7 +13,7 @@ export type DrakePreset = {
 export const GALAXY_AGE_YEARS = 1e10;
 
 export const FACTOR_META: {
-  key: keyof DrakeFactors;
+  key: DrakeFactorKey;
   label: string;
   hint: string;
   min: number;

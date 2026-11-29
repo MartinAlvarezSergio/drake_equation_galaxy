@@ -13,7 +13,15 @@ export type DrakeFactors = {
   fC: number;
   /** Lifetime of communicative phase (years). */
   L: number;
+  /**
+   * "Sergio's secret factor", 0–1 (off by default): how early Earth is in the galaxy's life. It
+   * narrows the galactic habitable zone to a ring near the Sun and leaves fewer worlds old enough for minds.
+   */
+  early?: number;
 };
+
+/** The classic seven Drake factors (sliders and uncertainty ranges), without the secret one. */
+export type DrakeFactorKey = Exclude<keyof DrakeFactors, "early">;
 
 export type DrakeStage =
   | "star"
@@ -53,6 +61,8 @@ export type DrakeCounts = {
   active: number;
   /** Stars inside the hostile central bulge. */
   inBulge: number;
+  /** Stars that could host a habitable world today: outside the bulge, weighted by the habitable zone. */
+  habitableCapable: number;
 };
 
 export type EarthMarker = {
@@ -80,6 +90,8 @@ export type DetectablePdf = {
   starsInHorizon: number;
   /** Of those, the ones outside the hostile bulge (only they can go beyond "planets"). */
   starsInHorizonOutsideBulge: number;
+  /** Of those, the ones that could host a habitable world today (weighted by the habitable zone). */
+  habitableCapableInHorizon: number;
   categories: DetectableCategory[];
   /** Habitable+ worlds binned by distance from Earth in [0, detectRadius]. */
   radialBins: number[];

@@ -1,12 +1,12 @@
 import { createRng, nextRandom } from "../../core/seededRng";
-import { DrakeFactors } from "./types";
+import { DrakeFactorKey, DrakeFactors } from "./types";
 
 /**
  * How unsure each factor is, as "times or divided by": a value of 100 means anything from 100 times
  * smaller to 100 times larger than the slider's value is plausible. Teaching choices, not survey
  * results: the astronomical terms are measured, the biological and social ones are guesses.
  */
-export const UNCERTAINTY: Record<keyof DrakeFactors, number> = {
+export const UNCERTAINTY: Record<DrakeFactorKey, number> = {
   rStar: 2,
   fP: 1.5,
   nE: 5,
@@ -30,7 +30,7 @@ export type Spread = {
   decades: number;
 };
 
-const FRACTIONS = new Set<keyof DrakeFactors>(["fP", "fL", "fI", "fC"]);
+const FRACTIONS = new Set<DrakeFactorKey>(["fP", "fL", "fI", "fC"]);
 
 /** A value drawn evenly in log space between value ÷ k and value × k; fractions never exceed 1. */
 function draw(rng: { s: number }, value: number, k: number, fraction: boolean): number {
@@ -47,7 +47,7 @@ export function drakeSpread(f: DrakeFactors, moon: boolean, draws = 4000, seed =
   const logN: number[] = [];
   for (let i = 0; i < draws; i += 1) {
     let n = 1;
-    for (const key of Object.keys(UNCERTAINTY) as (keyof DrakeFactors)[]) {
+    for (const key of Object.keys(UNCERTAINTY) as DrakeFactorKey[]) {
       n *= draw(rng, f[key], UNCERTAINTY[key], FRACTIONS.has(key));
     }
     if (moon) {

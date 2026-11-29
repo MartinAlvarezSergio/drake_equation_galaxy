@@ -47,6 +47,41 @@ export const MIN_ARM_TIGHTNESS = 0.2;
 export const MAX_ARM_TIGHTNESS = 1.8;
 const DETECT_RADIAL_BINS = 24;
 
+// ─── Sergio's secret factor: an early Earth ──────────────────────────────────
+
+/** The Sun's distance from the centre on the map: the middle of today's galactic habitable zone. */
+export const GHZ_CENTRE = DISK_RADIUS * EARTH_RADIUS_FRAC;
+/** How softly the habitable zone's edges fade (map units). */
+const GHZ_TAPER = 14;
+
+/**
+ * Edges of the galactic habitable zone for a given earliness (0–1). Off, it spans the whole disk;
+ * fully on, a ring from about 0.7 to 1.3 times the Sun's distance from the centre: inside it the
+ * crowded inner galaxy is too harsh (supernovae, radiation), outside it has not yet made enough
+ * heavy elements for rocky planets.
+ */
+export function ghzEdges(early: number): { inner: number; outer: number } {
+  const e = clamp(early, 0, 1);
+  return { inner: e * 0.72 * GHZ_CENTRE, outer: (1 - e) * DISK_RADIUS * 1.15 + e * 1.3 * GHZ_CENTRE };
+}
+
+/** 1 inside the habitable zone, fading to 0 just outside it. */
+export function ghzWeight(radius: number, early: number): number {
+  if (early <= 0) {
+    return 1;
+  }
+  const { inner, outer } = ghzEdges(early);
+  return clamp(Math.min((radius - inner) / GHZ_TAPER + 1, (outer - radius) / GHZ_TAPER + 1), 0, 1);
+}
+
+/**
+ * Share of life-bearing worlds old enough to have evolved minds by today. Earth took about 4.5
+ * billion years; if most habitable worlds formed after it, few have had the time. Fully on: 2%.
+ */
+export function oldEnoughForMinds(early: number): number {
+  return 1 - 0.98 * clamp(early, 0, 1);
+}
+
 export type DrakeGalaxySim = {
   step: (dt: number) => void;
   setFactors: (factors: DrakeFactors) => void;
@@ -190,14 +225,15 @@ function stageOfStar(star: DrakeStar, f: DrakeFactors, bulgeRadius: number): Dra
   if (inHostileBulge) {
     return "planets";
   }
-  const pHab = habitableProbability(f.nE);
+  const early = f.early ?? 0;
+  const pHab = habitableProbability(f.nE) * ghzWeight(star.radius, early);
   if (star.uHabitable >= pHab) {
     return "planets";
   }
   if (star.uLife >= f.fL) {
     return "habitable";
   }
-  if (star.uIntel >= f.fI) {
+  if (star.uIntel >= f.fI * oldEnoughForMinds(early)) {
     return "life";
   }
   if (star.uComm >= f.fC) {
@@ -229,11 +265,14 @@ function countStages(stars: DrakeStar[], f: DrakeFactors, bulgeRadius: number): 
     intelligent: 0,
     communicating: 0,
     active: 0,
-    inBulge: 0
+    inBulge: 0,
+    habitableCapable: 0
   };
   for (const star of stars) {
     if (star.radius <= bulgeRadius) {
       counts.inBulge += 1;
+    } else {
+      counts.habitableCapable += ghzWeight(star.radius, f.early ?? 0);
     }
     const stage = stageOfStar(star, f, bulgeRadius);
     const rank = STAGE_RANK[stage];
@@ -281,6 +320,7 @@ function buildDetectablePdf(
   const radialBins = new Array<number>(DETECT_RADIAL_BINS).fill(0);
   let starsInHorizon = 0;
   let starsInHorizonOutsideBulge = 0;
+  let habitableCapableInHorizon = 0;
   let habitable = 0;
   let withLife = 0;
   let intelligent = 0;
@@ -295,6 +335,7 @@ function buildDetectablePdf(
     starsInHorizon += 1;
     if (star.radius > bulgeRadius) {
       starsInHorizonOutsideBulge += 1;
+      habitableCapableInHorizon += ghzWeight(star.radius, f.early ?? 0);
     }
     const rank = STAGE_RANK[stageOfStar(star, f, bulgeRadius)];
     if (rank >= 2) {
@@ -323,6 +364,7 @@ function buildDetectablePdf(
     detectRadius,
     starsInHorizon,
     starsInHorizonOutsideBulge,
+    habitableCapableInHorizon,
     categories: [
       { id: "habitable", label: "habitable", count: habitable },
       { id: "life", label: "life", count: withLife },
@@ -379,7 +421,8 @@ export function createDrakeGalaxySim(initial?: Partial<DrakeSettings>): DrakeGal
         fL: clamp(next.fL, 0.0001, 1),
         fI: clamp(next.fI, 0.0001, 1),
         fC: clamp(next.fC, 0.01, 1),
-        L: clamp(next.L, 10, 1e9)
+        L: clamp(next.L, 10, 1e9),
+        early: clamp(next.early ?? 0, 0, 1)
       };
     },
     setHighlightStage(stage: DrakeStage): void {

@@ -1,6 +1,6 @@
 import { setLogicalTransform } from "../../core/canvasScale";
 import { drawGlow } from "../../core/glowSprites";
-import { classifyStar, DISK_RADIUS, DISK_Y_SCALE, GALAXY_CX, GALAXY_CY, stageRank } from "./sim";
+import { classifyStar, DISK_RADIUS, DISK_Y_SCALE, GALAXY_CX, GALAXY_CY, ghzEdges, stageRank } from "./sim";
 import { DrakeSnapshot, DrakeStage } from "./types";
 
 /**
@@ -111,6 +111,40 @@ function drawBulgeEdge(ctx: CanvasRenderingContext2D, bulgeRadius: number): void
   ctx.ellipse(GALAXY_CX, GALAXY_CY, bulgeRadius, bulgeRadius * DISK_Y_SCALE, 0, 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
+}
+
+/** Sergio's secret factor: today's galactic habitable zone, a gold ring around the Sun's distance. */
+function drawHabitableZone(ctx: CanvasRenderingContext2D, early: number): void {
+  if (early <= 0.01) {
+    return;
+  }
+  const { inner, outer } = ghzEdges(early);
+  ctx.save();
+  ctx.translate(GALAXY_CX, GALAXY_CY);
+  ctx.scale(1, DISK_Y_SCALE);
+  ctx.fillStyle = `rgba(255, 210, 110, ${0.08 * early})`;
+  ctx.beginPath();
+  ctx.arc(0, 0, outer, 0, Math.PI * 2);
+  if (inner >= 1) {
+    ctx.arc(0, 0, inner, 0, Math.PI * 2, true);
+  }
+  ctx.fill("evenodd");
+  ctx.restore();
+  ctx.save();
+  ctx.setLineDash([2, 6]);
+  ctx.lineWidth = 1.3;
+  ctx.strokeStyle = `rgba(255, 210, 110, ${0.35 + 0.5 * early})`;
+  for (const r of inner >= 1 ? [inner, outer] : [outer]) {
+    ctx.beginPath();
+    ctx.ellipse(GALAXY_CX, GALAXY_CY, r, r * DISK_Y_SCALE, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+  ctx.textAlign = "center";
+  ctx.textBaseline = "bottom";
+  ctx.font = "600 12px system-ui, sans-serif";
+  ctx.fillStyle = `rgba(255, 220, 140, ${0.5 + 0.5 * early})`;
+  fillTextOutlined(ctx, "Habitable zone today", GALAXY_CX, GALAXY_CY - outer * DISK_Y_SCALE - 4, 3.2);
 }
 
 function drawEarth(ctx: CanvasRenderingContext2D, snapshot: DrakeSnapshot): void {
@@ -252,6 +286,7 @@ export function renderDrakeGalaxy(
   ctx.globalAlpha = 1;
 
   drawBulgeEdge(ctx, bulgeRadius);
+  drawHabitableZone(ctx, factors.early ?? 0);
   drawEarth(ctx, snapshot);
   ctx.restore();
 

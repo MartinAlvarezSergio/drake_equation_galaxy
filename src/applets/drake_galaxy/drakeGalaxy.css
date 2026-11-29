@@ -175,3 +175,22 @@
 .drake-galaxy .stage-inset canvas[hidden] {
   display: none;
 }
+
+/* Sergio's secret factor: the note under its slider, and its line in the Milky Way panel. */
+.drake-galaxy .dg-note {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: rgba(225, 232, 245, 0.72);
+}
+
+.drake-galaxy .dg-mw-secret {
+  margin: -2px 2px 10px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px dashed rgba(255, 210, 110, 0.6);
+  background: rgba(255, 210, 110, 0.08);
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: #ffe2a8;
+}
