@@ -157,6 +157,9 @@ function verdictLine(v: Verdict, horizonLy: number): string {
 }
 
 function formatClassicN(n: number): string {
+  if (n === 0) {
+    return "0";
+  }
   if (n >= 1e6) {
     return n.toExponential(2);
   }
@@ -531,6 +534,9 @@ export function DrakeGalaxyCanvas({ host }: DrakeGalaxyCanvasProps): JSX.Element
       ? `out to ${Math.round((ghz.outer * LY_PER_MAP_UNIT) / 1000)},000 light-years from the centre`
       : `a ring ${Math.round((ghz.inner * LY_PER_MAP_UNIT) / 1000)},000–${Math.round((ghz.outer * LY_PER_MAP_UNIT) / 1000)},000 light-years from the centre`;
 
+  const minds = oldEnoughForMinds(early);
+  const mindsText = minds >= 0.01 ? `${Math.round(100 * minds)}%` : "under 1%";
+
   const controls = (
     <>
       <StageSection title="Drake factors">
@@ -640,7 +646,9 @@ export function DrakeGalaxyCanvas({ host }: DrakeGalaxyCanvasProps): JSX.Element
         <p className="dg-note">
           {early === 0
             ? "What if Earth is early? Most of the galaxy still too harsh or too young, and most worlds not yet old enough for minds."
-            : `Habitable zone: ${ringText}. Old enough for minds: ${Math.round(100 * oldEnoughForMinds(early))}% of life-bearing worlds.`}
+            : oldEnoughForMinds(early) === 0
+              ? `Habitable zone: ${ringText}. No other world is old enough for minds yet: we would be the first.`
+              : `Habitable zone: ${ringText}. Old enough for minds: ${mindsText} of life-bearing worlds.`}
         </p>
       </StageSection>
     </>
@@ -685,8 +693,10 @@ export function DrakeGalaxyCanvas({ host }: DrakeGalaxyCanvasProps): JSX.Element
       </p>
       {early > 0 ? (
         <p className="dg-mw-secret">
-          Sergio's secret factor is on ({Math.round(early * 100)}%): habitable worlds only in {ringText}, and only{" "}
-          {Math.round(100 * oldEnoughForMinds(early))}% of life-bearing worlds old enough for minds. Are we one of the first?
+          Sergio's secret factor is on ({Math.round(early * 100)}%): habitable worlds only in {ringText}, and{" "}
+          {oldEnoughForMinds(early) === 0
+            ? "no other world old enough for minds yet. We would be the first."
+            : `only ${mindsText} of life-bearing worlds old enough for minds. Are we one of the first?`}
         </p>
       ) : null}
       <ol className="dg-mw-grid">
@@ -821,10 +831,12 @@ export function DrakeGalaxyCanvas({ host }: DrakeGalaxyCanvasProps): JSX.Element
           the galaxy is not ready yet.
         </li>
         <li>
-          Turning it up does two things. The habitable zone shrinks to a ring near the Sun (gold on the map): the crowded
-          inner galaxy is too harsh (supernovae, radiation), and the outer galaxy has not yet made enough heavy elements
-          for rocky planets. And fewer life-bearing worlds are old enough to have evolved minds: Earth needed about 4.5
-          billion years, and worlds that formed later have not had the time. At full strength only 2% have.
+          Turning it up does two things. The habitable zone shrinks to a ring near the Sun (gold on the map): the harsh
+          inner region spreads outwards, because an early galaxy forms stars fast there and supernovae and radiation are
+          frequent, and the outer galaxy has not yet made enough heavy elements for rocky planets. And fewer life-bearing
+          worlds are old enough to have evolved minds: Earth needed about 4.5 billion years, and worlds that formed later
+          have not had the time. From 80% on, none have: N and every civilization count go to zero, whatever the other
+          factors, and we would be the first.
         </li>
         <li>
           The case for: the galaxy and the Universe are still making stars and planets. Behroozi &amp; Peeples (2015)
@@ -835,7 +847,7 @@ export function DrakeGalaxyCanvas({ host }: DrakeGalaxyCanvasProps): JSX.Element
           are older than the Sun, by about a billion years on average, which would give others a head start.
         </li>
         <li>
-          The ring's edges and the 2% are illustrative choices, not measurements. Life itself still arises in the ring;
+          The ring's edges and the 80% cutoff are illustrative choices, not measurements. Life itself still arises in the ring;
           only minds become rare.
         </li>
       </ul>

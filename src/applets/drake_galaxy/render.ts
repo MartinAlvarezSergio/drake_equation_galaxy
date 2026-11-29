@@ -122,6 +122,17 @@ function drawHabitableZone(ctx: CanvasRenderingContext2D, early: number): void {
   ctx.save();
   ctx.translate(GALAXY_CX, GALAXY_CY);
   ctx.scale(1, DISK_Y_SCALE);
+  if (inner >= 1) {
+    // The harsh inner galaxy: fast star formation, frequent supernovae and radiation.
+    const harsh = ctx.createRadialGradient(0, 0, 0, 0, 0, inner);
+    harsh.addColorStop(0, `rgba(255, 120, 70, ${0.22 * early})`);
+    harsh.addColorStop(0.85, `rgba(255, 110, 60, ${0.14 * early})`);
+    harsh.addColorStop(1, "rgba(255, 110, 60, 0)");
+    ctx.fillStyle = harsh;
+    ctx.beginPath();
+    ctx.arc(0, 0, inner, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.fillStyle = `rgba(255, 210, 110, ${0.08 * early})`;
   ctx.beginPath();
   ctx.arc(0, 0, outer, 0, Math.PI * 2);
@@ -145,6 +156,14 @@ function drawHabitableZone(ctx: CanvasRenderingContext2D, early: number): void {
   ctx.font = "600 12px system-ui, sans-serif";
   ctx.fillStyle = `rgba(255, 220, 140, ${0.5 + 0.5 * early})`;
   fillTextOutlined(ctx, "Habitable zone today", GALAXY_CX, GALAXY_CY - outer * DISK_Y_SCALE - 4, 3.2);
+  if (early > 0.3) {
+    ctx.font = "600 11px system-ui, sans-serif";
+    ctx.textBaseline = "top";
+    ctx.fillStyle = `rgba(255, 160, 120, ${early})`;
+    fillTextOutlined(ctx, "too harsh: star formation, supernovae", GALAXY_CX, GALAXY_CY + inner * DISK_Y_SCALE - 30, 3.2);
+    ctx.fillStyle = `rgba(200, 210, 235, ${0.8 * early})`;
+    fillTextOutlined(ctx, "too few heavy elements yet", GALAXY_CX, GALAXY_CY + outer * DISK_Y_SCALE + 6, 3.2);
+  }
 }
 
 function drawEarth(ctx: CanvasRenderingContext2D, snapshot: DrakeSnapshot): void {

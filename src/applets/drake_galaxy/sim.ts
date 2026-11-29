@@ -55,14 +55,14 @@ export const GHZ_CENTRE = DISK_RADIUS * EARTH_RADIUS_FRAC;
 const GHZ_TAPER = 14;
 
 /**
- * Edges of the galactic habitable zone for a given earliness (0–1). Off, it spans the whole disk;
- * fully on, a ring from about 0.7 to 1.3 times the Sun's distance from the centre: inside it the
- * crowded inner galaxy is too harsh (supernovae, radiation), outside it has not yet made enough
- * heavy elements for rocky planets.
+ * Edges of the galactic habitable zone for a given earliness (0–1). Off, it spans the whole disk.
+ * Turned up, the harsh inner region spreads outwards (an early galaxy forms stars fast there, so
+ * supernovae and radiation are frequent) and the outer edge pulls in (too few heavy elements yet for
+ * rocky planets); fully on, a ring from 0.9 to 1.3 times the Sun's distance from the centre.
  */
 export function ghzEdges(early: number): { inner: number; outer: number } {
   const e = clamp(early, 0, 1);
-  return { inner: e * 0.72 * GHZ_CENTRE, outer: (1 - e) * DISK_RADIUS * 1.15 + e * 1.3 * GHZ_CENTRE };
+  return { inner: e ** 0.8 * 0.9 * GHZ_CENTRE, outer: (1 - e) * DISK_RADIUS * 1.15 + e * 1.3 * GHZ_CENTRE };
 }
 
 /** 1 inside the habitable zone, fading to 0 just outside it. */
@@ -74,12 +74,17 @@ export function ghzWeight(radius: number, early: number): number {
   return clamp(Math.min((radius - inner) / GHZ_TAPER + 1, (outer - radius) / GHZ_TAPER + 1), 0, 1);
 }
 
+/** From this earliness on, no other world has had time to evolve minds: we would be the first. */
+export const FIRST_MINDS_AT = 0.8;
+
 /**
  * Share of life-bearing worlds old enough to have evolved minds by today. Earth took about 4.5
- * billion years; if most habitable worlds formed after it, few have had the time. Fully on: 2%.
+ * billion years; if most habitable worlds formed after it, few have had the time. It falls steeply
+ * and reaches zero at FIRST_MINDS_AT, whatever the other factors.
  */
 export function oldEnoughForMinds(early: number): number {
-  return 1 - 0.98 * clamp(early, 0, 1);
+  const e = clamp(early, 0, 1);
+  return e >= FIRST_MINDS_AT ? 0 : (1 - e / FIRST_MINDS_AT) ** 3;
 }
 
 export type DrakeGalaxySim = {
