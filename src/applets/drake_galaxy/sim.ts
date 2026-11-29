@@ -280,6 +280,7 @@ function buildDetectablePdf(
 ): DetectablePdf {
   const radialBins = new Array<number>(DETECT_RADIAL_BINS).fill(0);
   let starsInHorizon = 0;
+  let starsInHorizonOutsideBulge = 0;
   let habitable = 0;
   let withLife = 0;
   let intelligent = 0;
@@ -292,6 +293,9 @@ function buildDetectablePdf(
       continue;
     }
     starsInHorizon += 1;
+    if (star.radius > bulgeRadius) {
+      starsInHorizonOutsideBulge += 1;
+    }
     const rank = STAGE_RANK[stageOfStar(star, f, bulgeRadius)];
     if (rank >= 2) {
       habitable += 1;
@@ -318,6 +322,7 @@ function buildDetectablePdf(
   return {
     detectRadius,
     starsInHorizon,
+    starsInHorizonOutsideBulge,
     categories: [
       { id: "habitable", label: "habitable", count: habitable },
       { id: "life", label: "life", count: withLife },

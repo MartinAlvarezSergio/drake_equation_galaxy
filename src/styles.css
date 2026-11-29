@@ -1220,6 +1220,36 @@ canvas {
   color: rgba(235, 232, 226, 0.85);
 }
 
+/* Cinematic mode: one faint corner button; it and the cursor hide while the pointer is still. */
+.stage-cinema-exit {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 10px;
+  opacity: 0.55;
+  transition: opacity 0.4s ease;
+}
+
+.stage-cinema-exit:hover,
+.stage-cinema-exit:focus-visible {
+  opacity: 1;
+}
+
+.stage.is-idle .stage-cinema-exit:not(:focus-visible) {
+  opacity: 0;
+}
+
+.stage.is-idle {
+  cursor: none;
+}
+
 .stage-info-close {
   position: absolute;
   top: 8px;

@@ -25,7 +25,11 @@ import {
   type DrakePresetId
 } from "./factors";
 import { DETECT_PLOT_H, DETECT_PLOT_W, renderDetectablePdfPlot } from "./detectPdfPlot";
+import { renderSpreadPlot } from "./spreadPlot";
+import { drakeSpread, MOON_TERM, type Spread } from "./uncertainty";
 import { GALAXY_IMAGE_CREDIT, loadGalaxyLuminanceMap } from "./galaxyImage";
+import { fmtCount, galaxyTotals, LY_PER_MAP_UNIT, MILKY_WAY_STARS, verdictFor, type Verdict } from "./galaxyTotals";
+import "./drakeGalaxy.css";
 import { BULGE_COLOR, renderDrakeGalaxy, STAGE_STYLE } from "./render";
 import {
   createDrakeGalaxySim,
@@ -42,7 +46,7 @@ import {
   MIN_DETECT_RADIUS,
   MIN_ZOOM
 } from "./sim";
-import { DrakeCounts, DrakeFactors, DrakeLayoutMode, DrakeSnapshot, DrakeStage } from "./types";
+import { DetectablePdf, DrakeCounts, DrakeFactors, DrakeLayoutMode, DrakeSnapshot, DrakeStage } from "./types";
 
 type DrakeGalaxyCanvasProps = {
   host?: AppletHostAdapter;
@@ -90,19 +94,61 @@ const TIP = {
   active: "Map sample active now: communicating worlds whose lifetime L overlaps the present.",
   bulgeCount: "Stars inside the hostile central bulge (uninhabitable zone).",
   ratio: "In this map ≈ 1 in this many sampled stars is active now.",
+  moon: `Adds one more factor: the share of habitable planets with a large moon that steadies their tilt (${Math.round(100 * MOON_TERM.value)}%, uncertain by ×/÷ ${MOON_TERM.uncertainty}). It thins the map's life stage and changes N.`,
+  plotView: "Detectable worlds near Earth, or how sure we can be of N.",
+  milkyWay: "Scale this map up to a whole Milky Way of about 100 billion stars: how many worlds reach each stage, and how many lie inside our detection horizon.",
+  spread:
+    "Each factor is drawn many times within its plausible range, and N is recomputed. The width of the histogram is how unsure N is. Adding an uncertain factor widens it.",
   plot:
     "Detectable PDF inside Earth’s horizon: category fractions among stars in range, plus distance distribution of habitable+ worlds. Illustrative sample only — not a survey prediction."
 } as const;
 
-type MapStats = { classicN: number; counts: DrakeCounts };
+type MapStats = { classicN: number; counts: DrakeCounts; detectable: DetectablePdf };
 
 function statsOf(snapshot: DrakeSnapshot): MapStats {
-  return { classicN: snapshot.classicN, counts: snapshot.counts };
+  return { classicN: snapshot.classicN, counts: snapshot.counts, detectable: snapshot.detectable };
 }
 
 function statsKey(s: MapStats): string {
   const c = s.counts;
-  return [s.classicN, c.stars, c.withPlanets, c.habitable, c.withLife, c.intelligent, c.communicating, c.active, c.inBulge].join("|");
+  const d = s.detectable;
+  return [s.classicN, c.stars, c.withPlanets, c.habitable, c.withLife, c.intelligent, c.communicating, c.active, c.inBulge, d.starsInHorizon, d.starsInHorizonOutsideBulge].join("|");
+}
+
+const TOTAL_LABELS: Record<DrakeStage, string> = {
+  star: "Stars",
+  planets: "With planets",
+  habitable: "Habitable",
+  life: "With life",
+  intelligent: "Intelligent",
+  communicating: "Ever signalled",
+  active: "On the air now"
+};
+
+const VERDICT_NOUN: Record<DrakeStage, [string, string]> = {
+  star: ["star", "stars"],
+  planets: ["star with planets", "stars with planets"],
+  habitable: ["habitable world", "habitable worlds"],
+  life: ["world with life", "worlds with life"],
+  intelligent: ["world with intelligent life", "worlds with intelligent life"],
+  communicating: ["civilization that has ever signalled", "civilizations that have ever signalled"],
+  active: ["civilization on the air right now", "civilizations on the air right now"]
+};
+
+function countText(n: number): string {
+  const c = fmtCount(n);
+  return c.unit ? `${c.value} ${c.unit}` : c.value;
+}
+
+function verdictLine(v: Verdict, horizonLy: number): string {
+  const [one, many] = VERDICT_NOUN[v.stage];
+  if (v.kind === "detected") {
+    return `About ${countText(v.total.detectable)} ${many} inside our detection horizon.`;
+  }
+  if (v.kind === "hidden") {
+    return `About ${countText(v.total.galaxy)} ${many} in the galaxy, but fewer than one within ${horizonLy.toLocaleString("en-US")} light-years of us.`;
+  }
+  return `Fewer than one ${one} expected in the whole galaxy.`;
 }
 
 function formatClassicN(n: number): string {
@@ -153,6 +199,9 @@ export function DrakeGalaxyCanvas({ host }: DrakeGalaxyCanvasProps): JSX.Element
   const [highlightStage, setHighlightStage] = useState<DrakeStage>("active");
   const [dimBelow, setDimBelow] = useState(false);
   const [twinkle, setTwinkle] = useState(true);
+  const [moon, setMoon] = useState(false);
+  const [plotView, setPlotView] = useState<"detectable" | "spread">("detectable");
+  const [milkyWay, setMilkyWay] = useState(false);
 
   const reducedMotion = host?.readReducedMotion?.() ?? false;
   const sim = useMemo(
@@ -171,9 +220,26 @@ export function DrakeGalaxyCanvas({ host }: DrakeGalaxyCanvasProps): JSX.Element
     []
   );
   const [stats, setStats] = useState<MapStats>(() => statsOf(sim.getSnapshot()));
+  const spreads = useMemo(() => ({ classic: drakeSpread(factors, false), current: moon ? drakeSpread(factors, true) : null }), [factors, moon]);
+  /** The animation reads the latest spread and plot choice from here, so it never restarts. */
+  const plotLive = useRef<{ view: "detectable" | "spread"; spreads: { classic: Spread; current: Spread | null } }>({ view: plotView, spreads });
+  plotLive.current = { view: plotView, spreads };
   const statsKeyRef = useRef("");
 
   useCanvasBackingStore([detectPlotRef]);
+
+  useEffect(() => {
+    if (!milkyWay) {
+      return;
+    }
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === "Escape") {
+        setMilkyWay(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [milkyWay]);
 
   useEffect(() => {
     if (reducedMotion) {
@@ -206,8 +272,9 @@ export function DrakeGalaxyCanvas({ host }: DrakeGalaxyCanvasProps): JSX.Element
   }, [sim]);
 
   useEffect(() => {
-    sim.setFactors(factors);
-  }, [factors, sim]);
+    // The moon term sits between "habitable" and "life": only planets with a big moon go on.
+    sim.setFactors(moon ? { ...factors, fL: factors.fL * MOON_TERM.value } : factors);
+  }, [factors, moon, sim]);
 
   useEffect(() => {
     sim.setHighlightStage(highlightStage);
@@ -317,7 +384,12 @@ export function DrakeGalaxyCanvas({ host }: DrakeGalaxyCanvasProps): JSX.Element
         twinkle: twinkle && !reducedMotion
       });
       if (plotCtx) {
-        renderDetectablePdfPlot(plotCtx, DETECT_PLOT_W, DETECT_PLOT_H, snapshot.detectable);
+        const p = plotLive.current;
+        if (p.view === "spread") {
+          renderSpreadPlot(plotCtx, p.spreads.classic, p.spreads.current);
+        } else {
+          renderDetectablePdfPlot(plotCtx, DETECT_PLOT_W, DETECT_PLOT_H, snapshot.detectable);
+        }
       }
       // Re-render the readouts only when a number actually changes.
       const next = statsOf(snapshot);
@@ -374,6 +446,9 @@ export function DrakeGalaxyCanvas({ host }: DrakeGalaxyCanvasProps): JSX.Element
     sim.setLayoutMode(layout);
     setLayoutMode(layout);
     setDimBelow(false);
+    setMoon(false);
+    setPlotView("detectable");
+    setMilkyWay(false);
     setPaused(false);
     setRunning(true);
     host?.onResult?.({ event: "reset" });
@@ -447,6 +522,19 @@ export function DrakeGalaxyCanvas({ host }: DrakeGalaxyCanvasProps): JSX.Element
     <>
       <StageSection title="Drake factors">
         {factorSliders}
+        <StagePills>
+          <StageToggle
+            label="Add a term: a big moon"
+            on={moon}
+            tip={TIP.moon}
+            onChange={(on) => {
+              setMoon(on);
+              if (on) {
+                setPlotView("spread");
+              }
+            }}
+          />
+        </StagePills>
         <div className="stage-pills stage-presets" role="group" aria-label="Drake presets">
           {DRAKE_PRESETS.map((preset) => (
             <StagePillButton key={preset.id} label={preset.label} tip={preset.blurb} onClick={() => applyPreset(preset.id)} />
@@ -532,7 +620,7 @@ export function DrakeGalaxyCanvas({ host }: DrakeGalaxyCanvasProps): JSX.Element
   const oneIn = counts.active > 0 ? Math.round(counts.stars / counts.active) : null;
   const readouts = (
     <>
-      <StageHero label="Classic Drake N" value={formatClassicN(stats.classicN)} tip={TIP.classicN} />
+      <StageHero label={moon ? "Drake N, 8 terms" : "Classic Drake N"} value={formatClassicN(stats.classicN)} tip={TIP.classicN} />
       <StageReadout label={<><Dot color={STAGE_STYLE.star.fill} />Stars</>} value={counts.stars.toLocaleString()} tip={TIP.stars} />
       <StageReadout label={<><Dot color={STAGE_STYLE.planets.fill} />Planets</>} value={counts.withPlanets.toLocaleString()} tip={TIP.planets} />
       <StageReadout label={<><Dot color={STAGE_STYLE.habitable.fill} />Habitable</>} value={counts.habitable.toLocaleString()} tip={TIP.habitable} />
@@ -545,12 +633,86 @@ export function DrakeGalaxyCanvas({ host }: DrakeGalaxyCanvasProps): JSX.Element
     </>
   );
 
+  // The factors the map uses: the moon term thins the life stage.
+  const mapFactors = moon ? { ...factors, fL: factors.fL * MOON_TERM.value } : factors;
+  const totals = galaxyTotals(mapFactors, stats.counts, stats.detectable);
+  const verdict = verdictFor(totals, highlightStage);
+  const horizonLy = Math.round((detectRadius * LY_PER_MAP_UNIT) / 1000) * 1000;
+
+  const milkyWayPanel = (
+    <div className="dg-mw" role="dialog" aria-label="The whole Milky Way">
+      <div className={`dg-verdict is-${verdict.kind}`} role="status">
+        <strong>{verdict.title}</strong>
+        <span>{verdictLine(verdict, horizonLy)}</span>
+      </div>
+      <p className="dg-mw-intro">
+        Scaled up to a whole Milky Way of about {countText(MILKY_WAY_STARS)} stars. Big numbers: inside our detection horizon (about{" "}
+        {horizonLy.toLocaleString("en-US")} light-years). In brackets: the whole galaxy.
+      </p>
+      <ol className="dg-mw-grid">
+        {totals.map((t) => {
+          const near = fmtCount(t.detectable);
+          return (
+            <li key={t.stage} className={t.stage === verdict.stage ? "is-focus" : undefined}>
+              <span className="dg-mw-label">
+                <Dot color={STAGE_STYLE[t.stage].fill} />
+                {TOTAL_LABELS[t.stage]}
+              </span>
+              <span className="dg-mw-big">
+                {near.value}
+                {near.unit ? <small>{near.unit}</small> : null}
+              </span>
+              <span className="dg-mw-total">({countText(t.galaxy)})</span>
+            </li>
+          );
+        })}
+      </ol>
+      <div className="dg-mw-foot">
+        <StagePillButton label="← Back to the map" onClick={() => setMilkyWay(false)} />
+        <span>Expected numbers from your factors. Change a slider or the focus stage and watch them move.</span>
+      </div>
+    </div>
+  );
+
+  // One canvas in a fixed place in the tree, hidden while the Milky Way panel shows: the
+  // animation holds on to its drawing context, so it must never be swapped for a new element.
   const inset = (
-    <div title={TIP.plot} data-hover-help={TIP.plot}>
+    <div
+      title={milkyWay ? undefined : plotView === "spread" ? TIP.spread : TIP.plot}
+      data-hover-help={milkyWay ? undefined : plotView === "spread" ? TIP.spread : TIP.plot}
+    >
+      {milkyWay ? (
+        milkyWayPanel
+      ) : (
+        <>
+          <button
+            type="button"
+            className="dg-mw-open"
+            data-hover-help={TIP.milkyWay}
+            onClick={() => {
+              setMilkyWay(true);
+              host?.onResult?.({ event: "milky-way" });
+            }}
+          >
+            <span aria-hidden="true">🌌</span> Scale up to the whole Milky Way
+          </button>
+          <StageSegmented
+            ariaLabel="Chart"
+            tip={TIP.plotView}
+            value={plotView}
+            options={[
+              { value: "detectable", label: "Near Earth" },
+              { value: "spread", label: "How sure is N?" }
+            ]}
+            onChange={setPlotView}
+          />
+        </>
+      )}
       <canvas
         ref={detectPlotRef}
+        hidden={milkyWay}
         role="img"
-        aria-label="Detectable worlds PDF within detection radius"
+        aria-label={plotView === "spread" ? "Histogram of plausible values of N" : "Detectable worlds PDF within detection radius"}
         style={{ width: DETECT_PLOT_W, aspectRatio: `${DETECT_PLOT_W} / ${DETECT_PLOT_H}` }}
       />
     </div>
@@ -583,6 +745,34 @@ export function DrakeGalaxyCanvas({ host }: DrakeGalaxyCanvasProps): JSX.Element
         </li>
         <li>L is compared with a ~10¹⁰ yr galactic age to decide which communicating worlds are active now.</li>
         <li>R★ enters Classic Drake N only; the map always holds the chosen number of sampled stars.</li>
+      </ul>
+      <h4>How sure is N?</h4>
+      <ul>
+        <li>
+          Most factors are guesses. The chart draws every factor many times within a plausible range (the star and planet
+          terms are measured fairly well; life, intelligence and lifetime could be off by a factor of 100 either way) and
+          recomputes N each time.
+        </li>
+        <li>
+          The histogram's width is how unsure N is. Add the moon term: N drops, and the spread gets wider. Adding a
+          factor we don't know makes the answer less certain, not more accurate.
+        </li>
+        <li>The ranges are teaching choices, not survey results.</li>
+      </ul>
+      <h4>Scaling up to the Milky Way</h4>
+      <ul>
+        <li>
+          The 🌌 button imagines this galaxy with the Milky Way's roughly 100 billion stars (estimates run from 100 to 400
+          billion). Each stage's count is 100 billion × the chance of getting that far, from your factors.
+        </li>
+        <li>
+          The map only supplies two shares: how many stars lie inside the detection horizon, and how many sit outside the
+          hostile bulge. The map's scale comes from the Sun's distance from the centre, about 26,000 light-years.
+        </li>
+        <li>
+          The banner judges the focus stage (or life, if the focus is an earlier stage): at least one inside our horizon,
+          at least one somewhere in the galaxy, or fewer than one anywhere. These are expected numbers, not a forecast.
+        </li>
       </ul>
       <h4>Detectable PDF</h4>
       <ul>
@@ -625,6 +815,7 @@ export function DrakeGalaxyCanvas({ host }: DrakeGalaxyCanvasProps): JSX.Element
       inset={inset}
       info={info}
       play={{ visible: !running || paused, label: playLabel, onClick: onPlayPause }}
+      rootClassName={`drake-galaxy${milkyWay ? " is-milky-way" : ""}`}
     />
   );
 }

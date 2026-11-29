@@ -78,6 +78,8 @@ export type DetectableCategory = {
 export type DetectablePdf = {
   detectRadius: number;
   starsInHorizon: number;
+  /** Of those, the ones outside the hostile bulge (only they can go beyond "planets"). */
+  starsInHorizonOutsideBulge: number;
   categories: DetectableCategory[];
   /** Habitable+ worlds binned by distance from Earth in [0, detectRadius]. */
   radialBins: number[];

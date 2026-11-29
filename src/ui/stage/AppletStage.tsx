@@ -34,9 +34,19 @@ export type AppletStageProps = {
   rootClassName?: string;
   /** Width of the controls panel in CSS px (default 240), for panels with long labels. */
   controlsWidth?: number;
+  /** Whether the controls panel starts open (default true); cinematic films start with it closed. */
+  controlsDefaultOpen?: boolean;
   /** Told when the controls panel is shown or hidden, e.g. to keep a plot's axes clear of it. */
   onControlsVisibilityChange?: (visible: boolean) => void;
+  /**
+   * Cinematic mode: every panel is hidden and only a small corner button (labelled `label`) brings
+   * them back. The button and the cursor fade out while the mouse is still.
+   */
+  cinematic?: { label: string; onExit: () => void };
 };
+
+/** Cinematic mode hides the exit button and cursor after this long without pointer movement. */
+const CINEMA_IDLE_MS = 2500;
 
 const TIPS = {
   controls: "Show or hide the controls.",
@@ -51,7 +61,7 @@ const TIPS = {
  */
 export function AppletStage(props: AppletStageProps): JSX.Element {
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const [showControls, setShowControls] = useState(true);
+  const [showControls, setShowControls] = useState(props.controlsDefaultOpen ?? true);
   const [showInfo, setShowInfo] = useState(false);
   const { isFullscreen, toggleFullscreen } = useFullscreen(stageRef);
 
@@ -64,6 +74,32 @@ export function AppletStage(props: AppletStageProps): JSX.Element {
   useHoverHelp(stageRef);
   useEscapeKey(showInfo, () => setShowInfo(false));
 
+  const cinematic = props.cinematic;
+  const cinematicOn = cinematic !== undefined;
+  const [idle, setIdle] = useState(false);
+  // Keyed on the on/off state only: parents often pass a fresh object on every render.
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!cinematicOn || !stage) {
+      setIdle(false);
+      return;
+    }
+    let timer = window.setTimeout(() => setIdle(true), CINEMA_IDLE_MS);
+    const wake = (): void => {
+      setIdle(false);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setIdle(true), CINEMA_IDLE_MS);
+    };
+    stage.addEventListener("pointermove", wake);
+    stage.addEventListener("pointerdown", wake);
+    return () => {
+      window.clearTimeout(timer);
+      stage.removeEventListener("pointermove", wake);
+      stage.removeEventListener("pointerdown", wake);
+    };
+  }, [cinematicOn]);
+  const chrome = !cinematic;
+
   const sizeVars = {
     "--stage-w": props.logicalWidth,
     "--stage-h": props.logicalHeight,
@@ -74,7 +110,9 @@ export function AppletStage(props: AppletStageProps): JSX.Element {
     <div className={`stage-root${props.rootClassName ? ` ${props.rootClassName}` : ""}`} style={sizeVars}>
       <div
         ref={stageRef}
-        className={`stage${isFullscreen ? " is-fullscreen" : ""}${props.surface === "light" ? " is-light" : ""}`}
+        className={`stage${isFullscreen ? " is-fullscreen" : ""}${props.surface === "light" ? " is-light" : ""}${
+          cinematic ? " is-cinematic" : ""
+        }${cinematic && idle ? " is-idle" : ""}`}
       >
         <div className="stage-canvas-wrap">
           <canvas
@@ -84,48 +122,56 @@ export function AppletStage(props: AppletStageProps): JSX.Element {
             aria-label={props.canvasLabel}
             {...props.canvasProps}
           />
-          {props.play?.visible ? (
+          {chrome && props.play?.visible ? (
             <button type="button" className="stage-play" aria-label={props.play.label} onClick={props.play.onClick}>
               <StageIcon name="play" />
             </button>
           ) : null}
         </div>
 
-        <div className="stage-glass stage-topbar">
-          {props.toolbar}
-          {props.toolbar ? <StageDivider /> : null}
-          {props.controls ? (
-            <StageIconButton
-              icon="sliders"
-              label="Controls"
-              tip={TIPS.controls}
-              pressed={showControls}
-              onClick={() => setShowControls((s) => !s)}
-            />
-          ) : null}
-          {props.info ? (
-            <StageIconButton
-              icon="info"
-              label="About this model"
-              tip={TIPS.info}
-              pressed={showInfo}
-              onClick={() => setShowInfo((s) => !s)}
-            />
-          ) : null}
-          <StageIconButton
-            icon={isFullscreen ? "shrink" : "expand"}
-            label={isFullscreen ? "Exit full screen" : "Full screen"}
-            tip={TIPS.fullscreen}
-            onClick={toggleFullscreen}
-          />
-        </div>
+        {cinematic ? (
+          <button type="button" className="stage-cinema-exit" aria-label={cinematic.label} title={cinematic.label} onClick={cinematic.onExit}>
+            <StageIcon name="sliders" />
+          </button>
+        ) : null}
 
-        {props.controls && showControls ? <div className="stage-glass stage-controls">{props.controls}</div> : null}
-        {props.readouts ? <div className="stage-glass stage-readouts">{props.readouts}</div> : null}
-        {props.inset ? <div className="stage-glass stage-inset">{props.inset}</div> : null}
-        {props.insetLeft ? <div className="stage-glass stage-inset stage-inset-left">{props.insetLeft}</div> : null}
+        {chrome ? (
+          <div className="stage-glass stage-topbar">
+            {props.toolbar}
+            {props.toolbar ? <StageDivider /> : null}
+            {props.controls ? (
+              <StageIconButton
+                icon="sliders"
+                label="Controls"
+                tip={TIPS.controls}
+                pressed={showControls}
+                onClick={() => setShowControls((s) => !s)}
+              />
+            ) : null}
+            {props.info ? (
+              <StageIconButton
+                icon="info"
+                label="About this model"
+                tip={TIPS.info}
+                pressed={showInfo}
+                onClick={() => setShowInfo((s) => !s)}
+              />
+            ) : null}
+            <StageIconButton
+              icon={isFullscreen ? "shrink" : "expand"}
+              label={isFullscreen ? "Exit full screen" : "Full screen"}
+              tip={TIPS.fullscreen}
+              onClick={toggleFullscreen}
+            />
+          </div>
+        ) : null}
 
-        {props.info && showInfo ? (
+        {chrome && props.controls && showControls ? <div className="stage-glass stage-controls">{props.controls}</div> : null}
+        {chrome && props.readouts ? <div className="stage-glass stage-readouts">{props.readouts}</div> : null}
+        {chrome && props.inset ? <div className="stage-glass stage-inset">{props.inset}</div> : null}
+        {chrome && props.insetLeft ? <div className="stage-glass stage-inset stage-inset-left">{props.insetLeft}</div> : null}
+
+        {chrome && props.info && showInfo ? (
           <div className="stage-glass stage-info" role="dialog" aria-label="About this model">
             <span className="stage-info-close">
               <StageIconButton icon="close" label="Close" onClick={() => setShowInfo(false)} />

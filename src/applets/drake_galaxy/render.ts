@@ -1,33 +1,30 @@
 import { setLogicalTransform } from "../../core/canvasScale";
+import { drawGlow } from "../../core/glowSprites";
 import { classifyStar, DISK_RADIUS, DISK_Y_SCALE, GALAXY_CX, GALAXY_CY, stageRank } from "./sim";
 import { DrakeSnapshot, DrakeStage } from "./types";
 
-/** Dot colours per stage; the readouts reuse them as the colour key. */
-export const STAGE_STYLE: Record<
-  DrakeStage,
-  { fill: string; radius: number; glow?: string }
-> = {
-  star: { fill: "rgba(220, 225, 240, 0.42)", radius: 1.35 },
-  planets: { fill: "rgba(240, 228, 190, 0.7)", radius: 1.6 },
-  habitable: { fill: "rgba(110, 185, 255, 0.95)", radius: 2.35, glow: "rgba(90, 160, 255, 0.4)" },
-  life: { fill: "rgba(80, 235, 215, 0.96)", radius: 2.55, glow: "rgba(70, 220, 200, 0.35)" },
-  intelligent: { fill: "rgba(85, 230, 125, 0.96)", radius: 2.8, glow: "rgba(80, 220, 120, 0.4)" },
-  communicating: { fill: "rgba(55, 255, 145, 0.98)", radius: 3.1, glow: "rgba(80, 255, 160, 0.45)" },
-  active: { fill: "rgba(190, 255, 145, 1)", radius: 3.5, glow: "rgba(210, 255, 160, 0.55)" }
+/**
+ * Colours per stage; the readouts reuse `fill` as the colour key. Stars are drawn as light:
+ * `hex` tints a soft glow sprite, `radius` is the glow's core size.
+ */
+export const STAGE_STYLE: Record<DrakeStage, { fill: string; hex: string; radius: number }> = {
+  star: { fill: "rgba(220, 225, 240, 0.6)", hex: "#dfe6ff", radius: 1.2 },
+  planets: { fill: "rgba(240, 228, 190, 0.85)", hex: "#f3e1b0", radius: 1.4 },
+  habitable: { fill: "rgba(110, 185, 255, 0.95)", hex: "#6eb9ff", radius: 2 },
+  life: { fill: "rgba(80, 235, 215, 0.96)", hex: "#50ebd7", radius: 2.3 },
+  intelligent: { fill: "rgba(85, 230, 125, 0.96)", hex: "#55e67d", radius: 2.6 },
+  communicating: { fill: "rgba(55, 255, 145, 0.98)", hex: "#37ff91", radius: 2.9 },
+  active: { fill: "rgba(190, 255, 145, 1)", hex: "#beff91", radius: 3.3 }
 };
 
-/** Dashed outline of the hostile central bulge. */
+/** Outline of the hostile central bulge. */
 export const BULGE_COLOR = "rgba(255, 170, 110, 0.95)";
+/** Warm light of old bulge stars. */
+const BULGE_STAR = "#ffc48f";
 
-const OUTLINE = "rgba(0, 0, 0, 0.92)";
+const OUTLINE = "rgba(0, 0, 0, 0.85)";
 
-function fillTextOutlined(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  x: number,
-  y: number,
-  lineWidth = 3.2
-): void {
+function fillTextOutlined(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, lineWidth = 3.2): void {
   ctx.save();
   ctx.lineJoin = "round";
   ctx.miterLimit = 2;
@@ -38,184 +35,144 @@ function fillTextOutlined(
   ctx.restore();
 }
 
-function strokeOutlined(
-  ctx: CanvasRenderingContext2D,
-  draw: () => void,
-  strokeStyle: string,
-  lineWidth: number
-): void {
-  ctx.save();
-  ctx.lineJoin = "round";
-  ctx.lineCap = "round";
-  ctx.strokeStyle = OUTLINE;
-  ctx.lineWidth = lineWidth + 2.4;
-  draw();
-  ctx.stroke();
-  ctx.strokeStyle = strokeStyle;
-  ctx.lineWidth = lineWidth;
-  draw();
-  ctx.stroke();
-  ctx.restore();
-}
-
-function fillCircleOutlined(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  radius: number,
-  fill: string
-): void {
-  ctx.beginPath();
-  ctx.arc(x, y, radius, 0, Math.PI * 2);
-  ctx.fillStyle = fill;
-  ctx.fill();
-  ctx.lineWidth = 1.6;
-  ctx.strokeStyle = OUTLINE;
-  ctx.stroke();
-}
+/** Deterministic background stars: [x, y, size, brightness]. */
+const SKY = Array.from({ length: 260 }, (_, i) => {
+  const h = (n: number): number => {
+    const v = Math.sin(i * 127.1 + n * 311.7) * 43758.5453;
+    return v - Math.floor(v);
+  };
+  return [h(1) * 900, h(2) * 620, 0.4 + 1.2 * h(3) ** 3, 0.15 + 0.5 * h(4)] as const;
+});
 
 function drawBackground(ctx: CanvasRenderingContext2D, width: number, height: number): void {
-  const g = ctx.createRadialGradient(GALAXY_CX, GALAXY_CY, 20, GALAXY_CX, GALAXY_CY, 460);
-  g.addColorStop(0, "#1a2440");
-  g.addColorStop(0.35, "#0e1628");
-  g.addColorStop(1, "#05070e");
+  const g = ctx.createRadialGradient(GALAXY_CX, GALAXY_CY, 20, GALAXY_CX, GALAXY_CY, 520);
+  g.addColorStop(0, "#121a30");
+  g.addColorStop(0.45, "#090e1c");
+  g.addColorStop(1, "#03050a");
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, width, height);
-
-  // Distant background stars.
-  ctx.fillStyle = "rgba(200, 210, 230, 0.25)";
-  for (let i = 0; i < 80; i += 1) {
-    const x = ((i * 97) % width) + 0.5;
-    const y = ((i * 53) % height) + 0.5;
-    ctx.fillRect(x, y, i % 9 === 0 ? 2 : 1, i % 9 === 0 ? 2 : 1);
+  for (const [x, y, r, a] of SKY) {
+    ctx.globalAlpha = a;
+    ctx.fillStyle = "#cdd8ff";
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
   }
+  ctx.globalAlpha = 1;
 }
 
 function drawGalaxyImage(ctx: CanvasRenderingContext2D, image: HTMLImageElement): void {
   const rx = DISK_RADIUS;
   const ry = DISK_RADIUS * DISK_Y_SCALE;
   ctx.save();
+  // Feather the image's edge into the sky with a radial mask.
   ctx.beginPath();
   ctx.ellipse(GALAXY_CX, GALAXY_CY, rx, ry, 0, 0, Math.PI * 2);
   ctx.clip();
-  ctx.globalAlpha = 0.4;
+  ctx.globalCompositeOperation = "screen";
+  ctx.globalAlpha = 0.42;
   ctx.drawImage(image, GALAXY_CX - rx, GALAXY_CY - ry, rx * 2, ry * 2);
-  ctx.globalAlpha = 1;
-  // Soft dark wash so overlays stay readable over bright image regions.
-  ctx.fillStyle = "rgba(4, 8, 16, 0.28)";
-  ctx.fillRect(GALAXY_CX - rx, GALAXY_CY - ry, rx * 2, ry * 2);
   ctx.restore();
 }
 
+/** Soft disk light under the stars, and the warm glow of the bulge. */
 function drawGalaxyGlow(ctx: CanvasRenderingContext2D, bulgeRadius: number, softDisk: boolean): void {
+  ctx.save();
+  ctx.translate(GALAXY_CX, GALAXY_CY);
+  ctx.scale(1, DISK_Y_SCALE);
   if (softDisk) {
-    // Disk glow (blueish spiral light).
-    const disk = ctx.createRadialGradient(GALAXY_CX, GALAXY_CY, 30, GALAXY_CX, GALAXY_CY, 300);
-    disk.addColorStop(0, "rgba(255, 210, 140, 0.16)");
-    disk.addColorStop(0.35, "rgba(120, 150, 220, 0.08)");
-    disk.addColorStop(1, "rgba(80, 120, 200, 0)");
+    const disk = ctx.createRadialGradient(0, 0, 10, 0, 0, DISK_RADIUS * 1.1);
+    disk.addColorStop(0, "rgba(255, 220, 170, 0.22)");
+    disk.addColorStop(0.3, "rgba(150, 170, 230, 0.1)");
+    disk.addColorStop(1, "rgba(80, 110, 200, 0)");
     ctx.fillStyle = disk;
     ctx.beginPath();
-    ctx.ellipse(GALAXY_CX, GALAXY_CY, 300, 190, -0.2, 0, Math.PI * 2);
+    ctx.arc(0, 0, DISK_RADIUS * 1.1, 0, Math.PI * 2);
     ctx.fill();
-
-    // Dust lane.
-    ctx.save();
-    ctx.translate(GALAXY_CX, GALAXY_CY);
-    ctx.rotate(-0.28);
-    const dust = ctx.createLinearGradient(0, -28, 0, 28);
-    dust.addColorStop(0, "rgba(0,0,0,0)");
-    dust.addColorStop(0.5, "rgba(12, 10, 18, 0.45)");
-    dust.addColorStop(1, "rgba(0,0,0,0)");
-    ctx.fillStyle = dust;
-    ctx.fillRect(-340, -30, 680, 60);
-    ctx.restore();
   }
-
-  // Central bulge (warm, dense, hostile zone cue).
-  const bulge = ctx.createRadialGradient(
-    GALAXY_CX,
-    GALAXY_CY,
-    bulgeRadius * 0.15,
-    GALAXY_CX,
-    GALAXY_CY,
-    bulgeRadius * 1.15
-  );
-  bulge.addColorStop(0, "rgba(255, 200, 120, 0.55)");
-  bulge.addColorStop(0.45, "rgba(220, 120, 70, 0.22)");
-  bulge.addColorStop(1, "rgba(180, 60, 40, 0)");
+  const bulge = ctx.createRadialGradient(0, 0, 0, 0, 0, bulgeRadius * 1.5);
+  bulge.addColorStop(0, "rgba(255, 236, 200, 0.75)");
+  bulge.addColorStop(0.3, "rgba(255, 190, 120, 0.4)");
+  bulge.addColorStop(0.7, "rgba(230, 120, 70, 0.12)");
+  bulge.addColorStop(1, "rgba(200, 80, 50, 0)");
   ctx.fillStyle = bulge;
   ctx.beginPath();
-  ctx.ellipse(GALAXY_CX, GALAXY_CY, bulgeRadius * 1.05, bulgeRadius * 0.72, 0, 0, Math.PI * 2);
+  ctx.arc(0, 0, bulgeRadius * 1.5, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
+}
 
-  ctx.setLineDash([4, 5]);
-  strokeOutlined(
-    ctx,
-    () => {
-      ctx.beginPath();
-      ctx.ellipse(GALAXY_CX, GALAXY_CY, bulgeRadius, bulgeRadius * 0.68, 0, 0, Math.PI * 2);
-    },
-    BULGE_COLOR,
-    1.6
-  );
-  ctx.setLineDash([]);
+function drawBulgeEdge(ctx: CanvasRenderingContext2D, bulgeRadius: number): void {
+  ctx.save();
+  ctx.setLineDash([3, 6]);
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = "rgba(255, 170, 110, 0.7)";
+  ctx.beginPath();
+  ctx.ellipse(GALAXY_CX, GALAXY_CY, bulgeRadius, bulgeRadius * DISK_Y_SCALE, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawEarth(ctx: CanvasRenderingContext2D, snapshot: DrakeSnapshot): void {
   const { earth, time, detectRadius } = snapshot;
   const pulse = 0.65 + 0.35 * Math.sin(time * 2.4);
+  const ry = detectRadius * DISK_Y_SCALE;
 
-  // Detection horizon around Earth (foreshortened like the disk).
+  // Detection horizon: a soft lens of light around Earth, with a fine dashed rim.
   ctx.save();
+  ctx.translate(earth.x, earth.y);
+  ctx.scale(1, DISK_Y_SCALE);
+  const lens = ctx.createRadialGradient(0, 0, 0, 0, 0, detectRadius);
+  lens.addColorStop(0, "rgba(120, 200, 255, 0.02)");
+  lens.addColorStop(0.8, "rgba(120, 200, 255, 0.06)");
+  lens.addColorStop(1, "rgba(140, 215, 255, 0.22)");
+  ctx.fillStyle = lens;
   ctx.beginPath();
-  ctx.ellipse(
-    earth.x,
-    earth.y,
-    detectRadius,
-    detectRadius * 0.62,
-    0,
-    0,
-    Math.PI * 2
-  );
-  ctx.fillStyle = "rgba(90, 170, 255, 0.08)";
+  ctx.arc(0, 0, detectRadius, 0, Math.PI * 2);
   ctx.fill();
-  ctx.setLineDash([6, 5]);
-  strokeOutlined(
-    ctx,
-    () => {
-      ctx.beginPath();
-      ctx.ellipse(earth.x, earth.y, detectRadius, detectRadius * 0.62, 0, 0, Math.PI * 2);
-    },
-    "rgba(140, 220, 255, 0.95)",
-    1.8
-  );
-  ctx.setLineDash([]);
+  ctx.restore();
+  ctx.save();
+  ctx.setLineDash([5, 6]);
+  ctx.lineWidth = 1.7;
+  ctx.strokeStyle = "rgba(160, 225, 255, 1)";
+  ctx.beginPath();
+  ctx.ellipse(earth.x, earth.y, detectRadius, ry, 0, 0, Math.PI * 2);
+  ctx.stroke();
   ctx.restore();
 
   ctx.save();
-  strokeOutlined(
-    ctx,
-    () => {
-      ctx.beginPath();
-      ctx.arc(earth.x, earth.y, 11 + pulse * 2, 0, Math.PI * 2);
-    },
-    `rgba(150, 220, 255, ${0.55 + 0.35 * pulse})`,
-    1.8
-  );
-
-  fillCircleOutlined(ctx, earth.x, earth.y, 4.6, "#5db7ff");
-  fillCircleOutlined(ctx, earth.x - 1.1, earth.y - 0.4, 1.7, "#3f9a57");
+  ctx.globalCompositeOperation = "lighter";
+  drawGlow(ctx, "#5db7ff", earth.x, earth.y, 16 + 3 * pulse, 0.55 + 0.3 * pulse);
+  ctx.restore();
+  ctx.save();
+  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = `rgba(170, 225, 255, ${0.5 + 0.4 * pulse})`;
+  ctx.beginPath();
+  ctx.arc(earth.x, earth.y, 10 + pulse * 2, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = "#5db7ff";
+  ctx.beginPath();
+  ctx.arc(earth.x, earth.y, 4.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#3f9a57";
+  ctx.beginPath();
+  ctx.arc(earth.x - 1.1, earth.y - 0.4, 1.6, 0, Math.PI * 2);
+  ctx.fill();
 
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
   ctx.font = "700 13px system-ui, sans-serif";
   ctx.fillStyle = "rgba(235, 245, 255, 1)";
-  fillTextOutlined(ctx, "Earth (Sun)", earth.x + 12, earth.y - 1, 3.6);
-  ctx.font = "600 11px system-ui, sans-serif";
-  ctx.fillStyle = "rgba(210, 230, 255, 1)";
-  fillTextOutlined(ctx, `detect r=${Math.round(detectRadius)} · drag me`, earth.x + 12, earth.y + 14, 3.2);
+  fillTextOutlined(ctx, "Earth (Sun)", earth.x + 14, earth.y - 1, 3.6);
+  ctx.font = "500 11px system-ui, sans-serif";
+  ctx.fillStyle = "rgba(200, 225, 255, 0.95)";
+  fillTextOutlined(ctx, "detection horizon · drag me", earth.x + 14, earth.y + 14, 3.2);
   ctx.restore();
+}
+
+/** Intelligent and beyond: drawn brighter, since they are rare and the point of the map. */
+function rank4(stage: DrakeStage): boolean {
+  return stageRank(stage) >= 4;
 }
 
 export function renderDrakeGalaxy(
@@ -223,19 +180,7 @@ export function renderDrakeGalaxy(
   snapshot: DrakeSnapshot,
   options: { dimBelowHighlight: boolean; twinkle: boolean }
 ): void {
-  const {
-    width,
-    height,
-    stars,
-    factors,
-    highlightStage,
-    time,
-    bulgeRadius,
-    zoom,
-    earth,
-    layoutMode,
-    galaxyImage
-  } = snapshot;
+  const { width, height, stars, factors, highlightStage, time, bulgeRadius, zoom, earth, layoutMode, galaxyImage } = snapshot;
   // The backing store is at device resolution; draw in logical units.
   setLogicalTransform(ctx, width);
   ctx.clearRect(0, 0, width, height);
@@ -254,40 +199,67 @@ export function renderDrakeGalaxy(
   drawGalaxyGlow(ctx, bulgeRadius, !useImage);
 
   const minRank = options.dimBelowHighlight ? stageRank(highlightStage) : 0;
+  // Stars shrink less than the map when zoomed, so a zoomed view stays a field of points.
+  const size = 1 / Math.sqrt(zoom);
 
+  // Light layer: every star is a glow; overlapping glows add up, so dense arms shine.
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  const worlds: { x: number; y: number; stage: DrakeStage; alpha: number }[] = [];
   for (const star of stars) {
-    const stage = classifyStar(star, factors, bulgeRadius);
-    const rank = stageRank(stage);
-    let style = STAGE_STYLE[stage];
+    let stage = classifyStar(star, factors, bulgeRadius);
+    let rank = stageRank(stage);
     if (options.dimBelowHighlight && rank < minRank) {
-      style = STAGE_STYLE.star;
+      stage = "star";
+      rank = 0;
     }
-
     const inBulge = star.radius <= bulgeRadius;
-    let alphaMul = 0.55 + 0.45 * star.brightness;
-    if (inBulge && rank < 2) {
-      alphaMul *= 0.85;
+    let alpha = 0.35 + 0.5 * star.brightness;
+    if (options.twinkle && rank >= 5) {
+      alpha *= 0.7 + 0.3 * Math.sin(time * 3.2 + star.phase);
     }
-    if (options.twinkle && (stage === "communicating" || stage === "active")) {
-      alphaMul *= 0.72 + 0.28 * Math.sin(time * 3.2 + star.phase);
+    if (rank < 2) {
+      const style = STAGE_STYLE[stage];
+      const hex = inBulge ? BULGE_STAR : style.hex;
+      drawGlow(ctx, hex, star.x, star.y, style.radius * 2.2 * size, alpha * (rank === 0 ? 0.2 : 0.28), 0.25);
+    } else {
+      const style = STAGE_STYLE[stage];
+      drawGlow(ctx, style.hex, star.x, star.y, style.radius * (rank >= 4 ? 4 : 2.6) * size, alpha * (rank >= 4 ? 0.7 : 0.32), 0.25);
+      worlds.push({ x: star.x, y: star.y, stage, alpha });
     }
-
-    if (style.glow && rank >= 4) {
-      ctx.beginPath();
-      ctx.fillStyle = style.glow;
-      ctx.arc(star.x, star.y, style.radius * 2.8, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    ctx.globalAlpha = alphaMul;
-    ctx.beginPath();
-    ctx.fillStyle = inBulge && rank < 2 ? "rgba(255, 190, 140, 0.55)" : style.fill;
-    ctx.arc(star.x, star.y, style.radius, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
   }
+  ctx.restore();
 
+  // Crisp cores on top, so each world reads as a point of its stage's colour.
+  for (const w of worlds) {
+    const style = STAGE_STYLE[w.stage];
+    ctx.globalAlpha = Math.min(1, (rank4(w.stage) ? 0.5 : 0.25) + 0.6 * w.alpha);
+    ctx.fillStyle = style.hex;
+    ctx.beginPath();
+    ctx.arc(w.x, w.y, style.radius * 0.55 * size, 0, Math.PI * 2);
+    ctx.fill();
+    if (w.stage === "active") {
+      // A ring that breathes: a world on the air right now.
+      const breathe = options.twinkle ? 0.5 + 0.5 * Math.sin(time * 2.2 + w.x) : 0.6;
+      ctx.globalAlpha = 0.35 + 0.45 * breathe;
+      ctx.strokeStyle = style.hex;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(w.x, w.y, (style.radius + 2.5 + 2 * breathe) * size, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+  ctx.globalAlpha = 1;
+
+  drawBulgeEdge(ctx, bulgeRadius);
   drawEarth(ctx, snapshot);
   ctx.restore();
+
+  // A gentle vignette frames the galaxy.
+  const v = ctx.createRadialGradient(width / 2, height / 2, height * 0.45, width / 2, height / 2, width * 0.7);
+  v.addColorStop(0, "rgba(0, 0, 0, 0)");
+  v.addColorStop(1, "rgba(0, 0, 0, 0.45)");
+  ctx.fillStyle = v;
+  ctx.fillRect(0, 0, width, height);
   // The colour key, Classic Drake N and the map counts are shown in the stage readouts.
 }
