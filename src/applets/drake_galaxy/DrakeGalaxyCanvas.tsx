@@ -30,6 +30,7 @@ import { drakeSpread, MOON_TERM, type Spread } from "./uncertainty";
 import { GALAXY_IMAGE_CREDIT, loadGalaxyLuminanceMap } from "./galaxyImage";
 import { fmtCount, galaxyTotals, LY_PER_MAP_UNIT, MILKY_WAY_STARS, verdictFor, type Verdict } from "./galaxyTotals";
 import "./drakeGalaxy.css";
+import { readSavedSettings, writeSavedSettings, type DrakeSettings } from "./savedSettings";
 import { BULGE_COLOR, renderDrakeGalaxy, STAGE_STYLE } from "./render";
 import {
   createDrakeGalaxySim,
@@ -49,6 +50,15 @@ import {
   oldEnoughForMinds
 } from "./sim";
 import { DetectablePdf, DrakeCounts, DrakeFactors, DrakeLayoutMode, DrakeSnapshot, DrakeStage } from "./types";
+
+/** "14:32" today, or "3 Dec, 14:32" on another day. */
+function savedTime(ms: number): string {
+  const d = new Date(ms);
+  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === new Date().toDateString()
+    ? time
+    : `${d.toLocaleDateString([], { day: "numeric", month: "short" })}, ${time}`;
+}
 
 type DrakeGalaxyCanvasProps = {
   host?: AppletHostAdapter;
@@ -77,6 +87,8 @@ const TIP = {
   play: "Pause or resume the animation (twinkling worlds, Earth's pulse). Sliders and dragging still work while paused.",
   reseed: "Draw a new random sample of stars with the same settings.",
   reset: "Restore the default factors, map settings, focus stage and Earth position.",
+  save: "Remember every setting now: the factors, the secret factor, the map, the display, Earth's spot and this galaxy's stars. Kept in this browser until you save again.",
+  loadNone: "Nothing saved yet in this browser. Use “Save settings” first.",
   zoom: "Zooms toward Earth so the detection horizon stays centered.",
   starCount: "Number of stars drawn in the map sample.",
   armImage: "Arm tightness applies only to the procedural spiral layout.",
@@ -210,6 +222,9 @@ export function DrakeGalaxyCanvas({ host }: DrakeGalaxyCanvasProps): JSX.Element
   const [moon, setMoon] = useState(false);
   const [plotView, setPlotView] = useState<"detectable" | "spread">("detectable");
   const [milkyWay, setMilkyWay] = useState(false);
+  const [saved, setSaved] = useState<DrakeSettings | null>(() => readSavedSettings());
+  /** A brief "Saved ✓" / "Loaded ✓" on the button that was pressed. */
+  const [flash, setFlash] = useState<{ which: "save" | "load"; text: string } | null>(null);
 
   const reducedMotion = host?.readReducedMotion?.() ?? false;
   const sim = useMemo(
@@ -425,6 +440,67 @@ export function DrakeGalaxyCanvas({ host }: DrakeGalaxyCanvasProps): JSX.Element
     setFactors((prev) => ({ ...preset.factors, early: prev.early }));
   }
 
+  useEffect(() => {
+    if (!flash) {
+      return;
+    }
+    const id = window.setTimeout(() => setFlash(null), 1600);
+    return () => window.clearTimeout(id);
+  }, [flash]);
+
+  function onSave(): void {
+    const snap = sim.getSnapshot();
+    const settings: DrakeSettings = {
+      factors: { ...factors },
+      moon,
+      starCount,
+      bulgeRadius,
+      zoom,
+      detectRadius,
+      armTightness,
+      layoutMode,
+      highlightStage,
+      dimBelow,
+      twinkle,
+      plotView,
+      earth: { x: snap.earth.x, y: snap.earth.y },
+      seed: snap.seed,
+      savedAt: Date.now()
+    };
+    if (writeSavedSettings(settings)) {
+      setSaved(settings);
+      setFlash({ which: "save", text: "Saved ✓" });
+    } else {
+      setFlash({ which: "save", text: "Can't save here" });
+    }
+  }
+
+  function onLoad(): void {
+    // Read it again, in case it was saved in another tab.
+    const s = readSavedSettings() ?? saved;
+    if (!s) {
+      return;
+    }
+    setSaved(s);
+    setFactors({ ...s.factors });
+    setMoon(s.moon);
+    setStarCount(s.starCount);
+    setBulgeRadius(s.bulgeRadius);
+    setZoom(s.zoom);
+    setDetectRadius(s.detectRadius);
+    setArmTightness(s.armTightness);
+    setLayoutMode(s.layoutMode === "image" && imageStatus === "error" ? "procedural" : s.layoutMode);
+    setHighlightStage(s.highlightStage);
+    setDimBelow(s.dimBelow);
+    setTwinkle(reducedMotion ? false : s.twinkle);
+    setPlotView(s.plotView);
+    // The seed and Earth live only in the simulation; the state effects above rebuild the stars with this seed.
+    sim.reseed(s.seed);
+    sim.setEarthPosition(s.earth.x, s.earth.y);
+    setFlash({ which: "load", text: "Loaded ✓" });
+    host?.onResult?.({ event: "load-settings" });
+  }
+
   function onLayoutChange(next: DrakeLayoutMode): void {
     // The kit's segmented control cannot disable a single option, so ignore an unavailable image.
     if (next === "image" && imageStatus === "error") {
@@ -489,6 +565,18 @@ export function DrakeGalaxyCanvas({ host }: DrakeGalaxyCanvasProps): JSX.Element
       <StageIconButton icon={moving ? "pause" : "play"} label={playLabel} tip={TIP.play} onClick={onPlayPause} />
       <StageIconButton icon="shuffle" label="Reseed galaxy" tip={TIP.reseed} onClick={() => sim.reseed()} />
       <StageIconButton icon="reset" label="Reset" tip={TIP.reset} onClick={onReset} />
+      <StageDivider />
+      <StagePillButton
+        label={flash?.which === "save" ? flash.text : "Save settings"}
+        tip={TIP.save}
+        onClick={onSave}
+      />
+      <StagePillButton
+        label={flash?.which === "load" ? flash.text : "Load saved"}
+        disabled={!saved}
+        tip={saved ? `Go back to the settings saved at ${savedTime(saved.savedAt)}.` : TIP.loadNone}
+        onClick={onLoad}
+      />
     </>
   );
 
