@@ -776,8 +776,7 @@ export function DrakeGalaxyCanvas({ host }: DrakeGalaxyCanvasProps): JSX.Element
         <span>{verdictLine(verdict, horizonLy)}</span>
       </div>
       <p className="dg-mw-intro">
-        Scaled up to a whole Milky Way of about {countText(MILKY_WAY_STARS)} stars. Big numbers: inside our detection horizon (about{" "}
-        {horizonLy.toLocaleString("en-US")} light-years). In brackets: the whole galaxy.
+        Scaled up to a whole Milky Way of about {countText(MILKY_WAY_STARS)} stars. In brackets: the whole galaxy.
       </p>
       {early > 0 ? (
         <p className="dg-mw-secret">
@@ -807,7 +806,6 @@ export function DrakeGalaxyCanvas({ host }: DrakeGalaxyCanvasProps): JSX.Element
       </ol>
       <div className="dg-mw-foot">
         <StagePillButton label="← Back to the map" onClick={() => setMilkyWay(false)} />
-        <span>Expected numbers from your factors. Change a slider or the focus stage and watch them move.</span>
       </div>
     </div>
   );
